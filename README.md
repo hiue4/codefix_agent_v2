@@ -72,8 +72,12 @@ codefix runs replay <RUN_ID>     # 优先从 .events.jsonl 事件流重建（含
 python eval/benchmarks/generate.py [--verify]
 
 # 四模式对比评估（single_shot 基线 + react / plan_execute / multiagent）
-codefix eval --bench eval/benchmarks/tasks.jsonl --baseline single_shot --report report
+codefix eval --bench eval/benchmarks/tasks.jsonl --baseline single_shot
 ```
+
+产出 `report-<时间戳>.json/md`——**默认带时间戳前缀，永不覆盖旧报告**；
+想固定文件名才传 `--report <前缀>`（同名会覆盖）。看板 Evaluation 页自动
+默认展示最新一份，历史报告在下拉里随时切换。
 
 **快照隔离**：评估跑批对每个任务 × 模式都先快照一份仓库副本（Agent 只在副本上
 执行），原始基准仓库全程零改动——跑批可无限次重复，不需要 `generate.py` 重建。
@@ -86,7 +90,7 @@ codefix eval --bench eval/benchmarks/tasks.jsonl --baseline single_shot `
     --report report --keep-workspaces eval/workspaces
 ```
 
-产出 `report.json`（机读）与 `report.md`（人读，含四模式对比表与失败分类）。
+产出 `report-<时间戳>.json`（机读）与 `.md`（人读，含四模式对比表与失败分类）。
 **成本口径**：估算值（单价取自 `settings.yaml` 的 `llm.price_input_per_m` /
 `price_output_per_m`，默认人民币 ¥2/¥8 每百万 token——DeepSeek 官网定价口径，
 官方调价后改配置即可），用于模式间横向比较，真实账单以平台后台为准。
