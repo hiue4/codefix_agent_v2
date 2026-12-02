@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -652,14 +653,35 @@ def render_evaluation(settings: Settings) -> None:
     Side Effects:
         只读报告文件；渲染 plotly 柱状图（浏览器端绘制）。
     """
-    path_str = st.text_input("report.json 路径", value="./report.json")
-    path = Path(path_str)
-    if not path.exists():
-        # 缺失是常见状态（还没跑过 eval）：友好引导如何生成
+    # 报告选择器：自动扫描工作目录的 report*.json（含不同前缀的历史报告），
+    # 默认展示**最新**一份（按修改时间倒序）；另保留自定义路径输入兜底。
+    # 实测动机：重跑评估换前缀（--report report_v2）保留旧报告后，看板
+    # 需要能在多份报告间切换对比。
+    candidates = sorted(
+        Path.cwd().glob("report*.json"), key=lambda p: p.stat().st_mtime, reverse=True
+    )
+    # 样例报告也在可选清单里（明确标注是演示数据，防误当真实结论）
+    sample = Path("eval/report.sample.json")
+    if sample.exists():
+        candidates.append(sample)
+    if not candidates:
         st.info(
-            f"未找到报告文件 `{path}`。请先在项目根目录运行："
+            "未找到任何 `report*.json`。请先在项目根目录运行："
             "`codefix eval --bench <tasks.jsonl> --baseline single_shot --report report`。"
         )
+        return
+    labels = {str(p): f"{p}（最新）" if i == 0 else str(p) for i, p in enumerate(candidates)}
+    if str(sample) in labels:
+        labels[str(sample)] = f"{sample}（OracleLLM 演示样例，非真实结论）"
+    chosen = st.selectbox(
+        "选择评估报告（默认最新）",
+        options=list(labels.keys()),
+        format_func=lambda key: labels.get(key, key),
+        index=0,
+    )
+    path = Path(chosen)
+    if not path.exists():
+        st.error(f"报告文件不存在: {path}")
         return
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
@@ -669,6 +691,10 @@ def render_evaluation(settings: Settings) -> None:
     if not isinstance(report, dict):
         st.error("报告顶层应为 JSON 对象（EvalReport.to_dict 的输出）。")
         return
+    # 报告生成时间：区分「这是哪一轮跑的」的关键标注
+    stamp = path.stat().st_mtime
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp))
+    st.caption(f"当前展示: `{path}` · 生成于 {when}")
 
     # 顶层汇总指标（§11.4：pass@1 / 步数 / 成本为核心）
     cols = st.columns(5)
