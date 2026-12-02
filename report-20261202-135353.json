@@ -1,0 +1,51 @@
+{
+  "total": 90,
+  "passed": 90,
+  "pass_at_1": 1.0,
+  "avg_steps": 6.777777777777778,
+  "avg_tokens": 14657.622222222222,
+  "avg_cost_usd": 0.03653477777777778,
+  "avg_duration_ms": 12215.033333333333,
+  "tool_call_valid_rate": 0.9262295081967213,
+  "approval_rate": 1.0,
+  "failures": [],
+  "mode": "react plan_execute multiagent",
+  "baseline": {
+    "total": 30,
+    "passed": 30,
+    "pass_at_1": 1.0,
+    "avg_steps": 1.0,
+    "avg_tokens": 213.23333333333332,
+    "avg_cost_usd": 0.0,
+    "avg_duration_ms": 1231.4666666666667
+  },
+  "modes": {
+    "react": {
+      "total": 30,
+      "passed": 30,
+      "pass_at_1": 1.0,
+      "avg_steps": 5.966666666666667,
+      "avg_tokens": 14403.533333333333,
+      "avg_cost_usd": 0.03479226666666667,
+      "avg_duration_ms": 11536.9
+    },
+    "plan_execute": {
+      "total": 30,
+      "passed": 30,
+      "pass_at_1": 1.0,
+      "avg_steps": 3.0,
+      "avg_tokens": 8697.966666666667,
+      "avg_cost_usd": 0.021188533333333332,
+      "avg_duration_ms": 7273.266666666666
+    },
+    "multiagent": {
+      "total": 30,
+      "passed": 30,
+      "pass_at_1": 1.0,
+      "avg_steps": 11.366666666666667,
+      "avg_tokens": 20871.366666666665,
+      "avg_cost_usd": 0.053623533333333334,
+      "avg_duration_ms": 17834.933333333334
+    }
+  }
+}

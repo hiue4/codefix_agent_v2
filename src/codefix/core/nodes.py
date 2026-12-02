@@ -680,47 +680,103 @@ def _render_recent_calls(steps: list[Step], limit: int = 6) -> str:
     return "\n".join(lines)
 
 
-# 只读工具集合：动态收窄时从 schema 里摘掉的对象（repairer 读过文件后不再
-# 需要它们——实测 t007：模型 24 步里 20 步是读/search/list，从不写）
-_READ_ONLY_TOOLS: frozenset[str] = frozenset(
-    {"read_file", "list_dir", "search_code", "git_status", "git_diff"}
-)
-# 收窄后保留的写/验证工具（repairer 的唯一前进方向）
+# 收窄后保留的写/验证工具（repairer 的唯一前进方向）。触发条件见
+# _narrow_repairer_schemas——注意判定必须「读过目标文件或重复确认过
+# 同一文件」，只数读取次数会把探索式读取误杀成强制盲写（实测复盘）。
 _WRITE_TOOLS: frozenset[str] = frozenset({"apply_patch", "write_file", "run_tests"})
+
+
+def _read_paths_of(steps: list) -> list[str]:
+    """从轨迹步提取成功 read_file 的目标路径（归一化：剥 ./ 前缀、统一斜杠）。
+
+    Args:
+        steps: 内层轨迹步列表（读 tool/args/ok 字段）。
+
+    Returns:
+        归一化路径列表（保持出现顺序）；失败读不计入。
+
+    Example:
+        无（内部助手，见 _narrow_repairer_schemas 的调用处）。
+    """
+    paths: list[str] = []
+    for s in steps:
+        if getattr(s, "tool", "") != "read_file" or not getattr(s, "ok", True):
+            continue
+        raw = str((getattr(s, "args", None) or {}).get("path", ""))
+        normalized = raw.replace("\\", "/").removeprefix("./")
+        paths.append(normalized)
+    return paths
 
 
 def _narrow_repairer_schemas(
     state: dict, schemas: list[dict]
 ) -> tuple[list[dict], str]:
-    """repairer 读够就收窄工具集：只留写工具与 run_tests。
+    """repairer 读完目标就收窄工具集：只留写工具与 run_tests。
 
     实测教训（t007 真实轨迹，多轮复现）：repairer 连续 4 轮、24 步里
     20 步都是 read_file/search_code/list_dir，被重复锁死硬闸拦下后就换
-    另一个只读工具绕，绕完继续读——**从不发写调用**。口头指令（supervisor
-    明确写「必须调用 apply_patch」）与 DENY 提示都镇不住。
+    另一个只读工具绕，绕完继续读——**从不发写调用**。口头指令与 DENY
+    提示都镇不住；根因是「可见性即可能性」：只要只读工具还在 schema 里，
+    模型就会持续选「先确认内容」这个最安全动作。解法是权限层收窄。
 
-    根因是「可见性即可能性」：只要只读工具还在 schema 里，模型就会持续
-    选择「先确认内容」这个最安全动作。因此采用权限层解法——读过文件
-    之后直接把只读工具从本轮的 schema 列表里摘掉，模型想读也没有这个
-    选项，只能写或跑测试（与角色权限隔离同源的思路，规格 §4.3 第 3 条）。
+    触发条件（v2，修 v1 的洞）：v1 只数「成功读 ≥2 次」——读两个无关
+    文件也会被强制盲写（信息根本不够）。v2 要求读过**该读的东西**：
+
+      a) 同一文件被成功读 ≥2 次：确认循环，与仓库大小无关的病理信号；
+      b) 成功读 ≥2 次且至少读过一次指令/摘要里点名的文件：目标在手，
+         继续读别的只是拖延。
+
+    大仓库探索式各读一次、或读的全是无关文件 → 都不触发（保留探索
+    空间）；已有成功写调用 → 不触发（进入验证阶段）。
 
     Args:
-        state: 子图内部状态（读 steps/role/step_idx）。
+        state: 子图内部状态（读 steps/instruction/distilled）。
         schemas: 当前注册表的全部工具 schema。
 
     Returns:
-        (收窄后的 schema 列表, 提示文本)；不触发收窄时原样返回且提示为空。
-        触发条件（同时满足）：已有 ≥2 次成功的 read_file、尚无成功的
-        写工具步——此时信息已足够，继续读只是拖延。
+        (收窄后的 schema 列表, 提示文本)；不触发时原样返回且提示为空。
+        收窄后列表只剩 apply_patch / write_file / run_tests。
+
+    Raises:
+        无（判定性纯函数；注册表异常时放弃收窄防死锁）。
+
+    Side Effects:
+        无（纯函数；调用方 decide 负责把提示并入 prompt）。
+
+    Example:
+        >>> narrowed, note = _narrow_repairer_schemas(state, schemas)  # doctest: +SKIP
     """
     steps = state.get("steps", [])
-    read_ok = sum(1 for s in steps if getattr(s, "tool", "") == "read_file" and s.ok)
     wrote_ok = any(
-        getattr(s, "tool", "") in ("apply_patch", "write_file") and s.ok for s in steps
+        getattr(s, "tool", "") in ("apply_patch", "write_file")
+        and getattr(s, "ok", True)
+        for s in steps
     )
-    # 未读够（信息不足）或已经写过（进入验证阶段）都不收窄
-    if read_ok < 2 or wrote_ok:
+    reads = _read_paths_of(steps)
+    # 已写过（验证阶段）或总读取不足两次 → 都不收窄
+    if wrote_ok or len(reads) < 2:
         return schemas, ""
+
+    # 条件 a：同一文件重复确认（路径已归一，access.py 与 ./access.py 视为同文件）
+    from collections import Counter
+
+    re_read = any(count >= 2 for count in Counter(reads).values())
+
+    # 条件 b：指令/摘要里点名的文件已被读过。文件名按 basename 匹配——
+    # 指令里通常只写短名（access.py），模型可能带仓库前缀读同一文件
+    if not re_read:
+        import re as _re
+
+        text = f"{state.get('instruction', '')}\n{state.get('distilled', '')}"
+        named = {
+            m.replace("\\", "/").rsplit("/", 1)[-1]
+            for m in _re.findall(r"[\w./\\-]+\.\w{1,6}", text)
+        }
+        if not any(path.rsplit("/", 1)[-1] in named for path in reads):
+            # 两个条件都不满足：读的是无关文件（或指令未点名任何文件）
+            # ——信息可能还不够，保留全部工具让模型继续探索
+            return schemas, ""
+
     narrowed = [
         s for s in schemas if s.get("function", {}).get("name") in _WRITE_TOOLS
     ]
