@@ -265,6 +265,21 @@ def _fmt_repo(repo: Any) -> str:
     return text.rsplit("/", 1)[-1]
 
 
+def _fmt_tokens(prompt: Any, completion: Any) -> str:
+    """runs 表 prompt/completion tokens → 总量展示（千分位）。
+
+    Args:
+        prompt: prompt_tokens 字段值（int 或 None——RUNNING 未结算）。
+        completion: completion_tokens 字段值。
+
+    Returns:
+        "13,916" 形式的总量；任一为 None（未结算）显示 "—"。
+    """
+    if prompt is None or completion is None:
+        return "—"
+    return f"{int(prompt) + int(completion):,}"
+
+
 def _fmt_success(value: Any) -> str:
     """success 列（0/1/NULL）→ 展示符号。
 
@@ -365,6 +380,7 @@ def render_runs(settings: Settings) -> None:
                 "状态": r.get("status", ""),
                 "成功": _fmt_success(r.get("success")),
                 "步数": r.get("steps") if r.get("steps") is not None else "—",
+                "tokens": _fmt_tokens(r.get("prompt_tokens"), r.get("completion_tokens")),
                 "耗时": _fmt_duration(r.get("duration_ms")),
                 "成本": _fmt_cost(
                     r.get("cost_usd"), settings.llm.currency_symbol
@@ -466,11 +482,14 @@ def render_run_detail(settings: Settings) -> None:
     task = info.get("task", {}) or {}
     steps_value = info.get("steps")
     steps_text = steps_value if steps_value is not None else "—"
+    tokens_text = _fmt_tokens(info.get("prompt_tokens"), info.get("completion_tokens"))
     meta_lines = [
         f"- 状态: **{info.get('status', '?')}** · 模式: `{info.get('mode', '?')}`",
         f"- 仓库: `{info.get('repo', '')}`",
         f"- 测试命令: `{task.get('test_command', '')}`",
-        f"- 步数: {steps_text} · 成本: "
+        f"- 开始时间: {_fmt_started_at(info.get('created_at'))}"
+        f" · 耗时: {_fmt_duration(info.get('duration_ms'))}",
+        f"- 步数: {steps_text} · tokens: {tokens_text} · 成本: "
         f"{_fmt_cost(info.get('cost_usd'), settings.llm.currency_symbol)}（估算）",
     ]
     if task.get("description"):
