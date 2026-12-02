@@ -46,6 +46,53 @@ _ENV_WHITELIST: tuple[str, ...] = (
 SYSTEMROOT 必须透传，否则子进程（python / cmd）可能根本起不来。"""
 
 
+def _translate_posix_to_cmd(command: str) -> str:
+    """把命令头里的 POSIX 常用命令映射为 Windows cmd 等价物。
+
+    Args:
+        command: 原始命令串（可能是 `ls -la`、`cat a.py`、`grep x *.py`）。
+
+    Returns:
+        命令头被替换后的命令串；非 POSIX 命令或非 Windows 场景原样返回。
+
+    Side Effects:
+        无（纯字符串映射）。
+
+    Example:
+        >>> _translate_posix_to_cmd("ls -la")
+        'dir '
+        >>> _translate_posix_to_cmd("cat a.py")
+        'type a.py'
+
+    Notes:
+        为什么需要：LLM 的输出习惯是 POSIX（`ls`/`cat`/`grep`），而完成
+        任务的宿主可能是 Windows（cmd 没有这些命令）。实测（t007 轨迹）
+        模型连续两次 `ls -la` 都因「不是内部或外部命令」失败，白烧两步
+        预算。此处做最小兼容映射，让 OS 无关的 Agent 习惯可用。
+    """
+    head, _, rest = command.partition(" ")
+    base = head.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    mapping = {"ls": "dir", "cat": "type", "grep": "findstr", "rm": "del", "cp": "copy"}
+    target = mapping.get(base.lower())
+    if target is None:
+        # 非 POSIX 命令（python/pytest/git...）：原样交给 cmd
+        return command
+    tokens = rest.split()
+    # 参数兼容：POSIX 风格 flag（-la / -n / -r）cmd 不认，按命令逐类转换
+    if target == "dir":
+        # dir 无需 flag 即列目录；丢弃 -xxx 形式的 flag，保留路径参数
+        kept = [t for t in tokens if not t.startswith("-")]
+        return f"dir {' '.join(kept)}".rstrip()
+    if target == "findstr":
+        # findstr 的 flag 是 /N /I /S：转换常见的 -n/-i/-r
+        flag_map = {"-n": "/N", "-i": "/I", "-r": "/S", "-rn": "/S /N"}
+        converted = [flag_map.get(t.lower(), t) for t in tokens if not t.startswith("--")]
+        return f"findstr {' '.join(converted)}".rstrip()
+    # cat/rm/cp：去掉 POSIX flag（cmd 的 type/del/copy 不需要它们）
+    kept = [t for t in tokens if not t.startswith("-")]
+    return f"{target} {' '.join(kept)}".rstrip()
+
+
 def _make_rlimit_preexec() -> Callable[[], None]:
     """构造 POSIX 子进程的资源限制钩子（fork 后、exec 前在子进程内执行）。
 
@@ -223,6 +270,7 @@ class SubprocessSandbox(Sandbox):
             # `cmd /s /c "整条命令"`：/s 关闭启发式，cmd 只剥掉我们亲手加
             # 的最外层引号，命令体（含内嵌引号）原样交给解释器
             preexec = None
+            command = _translate_posix_to_cmd(command)
             argv = f'cmd /s /c "{command}"'
         # cwd 先夹紧再交给执行器：防调用方绕过 Guard 直呼沙箱（防御性兜底）
         safe_cwd = self._safe_cwd(cwd)

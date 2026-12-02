@@ -577,9 +577,18 @@ def make_decide_node(deps: GraphDeps) -> Callable[[dict], dict]:
             )
             if inner_temp is not None:
                 chat_kwargs["temperature"] = inner_temp
+        # 工具集收窄（仅 repairer）：读够之后只留写工具与测试工具——口头
+        # 指令镇不住的「只读不写」死循环，用可见性层直接掐断
+        schemas = deps.registry.schemas()
+        if state.get("role") == "repairer":
+            schemas, narrow_note = _narrow_repairer_schemas(state, schemas)
+            if narrow_note:
+                user_message = Message(
+                    role="user", content=user_message.content + narrow_note
+                )
         try:
             response = deps.llm.chat(
-                [user_message], tools=deps.registry.schemas(), **chat_kwargs
+                [user_message], tools=schemas, **chat_kwargs
             )
         except LLMCallError as exc:
             # 吞掉转错误观察：不中断 Run，反思器决定重试或收尾（规格 §14）
@@ -669,6 +678,61 @@ def _render_recent_calls(steps: list[Step], limit: int = 6) -> str:
         args_brief = ", ".join(f"{k}={str(v)[:40]}" for k, v in list(step.args.items())[:2])
         lines.append(f"- {step.tool}({args_brief}) → {ok_text}")
     return "\n".join(lines)
+
+
+# 只读工具集合：动态收窄时从 schema 里摘掉的对象（repairer 读过文件后不再
+# 需要它们——实测 t007：模型 24 步里 20 步是读/search/list，从不写）
+_READ_ONLY_TOOLS: frozenset[str] = frozenset(
+    {"read_file", "list_dir", "search_code", "git_status", "git_diff"}
+)
+# 收窄后保留的写/验证工具（repairer 的唯一前进方向）
+_WRITE_TOOLS: frozenset[str] = frozenset({"apply_patch", "write_file", "run_tests"})
+
+
+def _narrow_repairer_schemas(
+    state: dict, schemas: list[dict]
+) -> tuple[list[dict], str]:
+    """repairer 读够就收窄工具集：只留写工具与 run_tests。
+
+    实测教训（t007 真实轨迹，多轮复现）：repairer 连续 4 轮、24 步里
+    20 步都是 read_file/search_code/list_dir，被重复锁死硬闸拦下后就换
+    另一个只读工具绕，绕完继续读——**从不发写调用**。口头指令（supervisor
+    明确写「必须调用 apply_patch」）与 DENY 提示都镇不住。
+
+    根因是「可见性即可能性」：只要只读工具还在 schema 里，模型就会持续
+    选择「先确认内容」这个最安全动作。因此采用权限层解法——读过文件
+    之后直接把只读工具从本轮的 schema 列表里摘掉，模型想读也没有这个
+    选项，只能写或跑测试（与角色权限隔离同源的思路，规格 §4.3 第 3 条）。
+
+    Args:
+        state: 子图内部状态（读 steps/role/step_idx）。
+        schemas: 当前注册表的全部工具 schema。
+
+    Returns:
+        (收窄后的 schema 列表, 提示文本)；不触发收窄时原样返回且提示为空。
+        触发条件（同时满足）：已有 ≥2 次成功的 read_file、尚无成功的
+        写工具步——此时信息已足够，继续读只是拖延。
+    """
+    steps = state.get("steps", [])
+    read_ok = sum(1 for s in steps if getattr(s, "tool", "") == "read_file" and s.ok)
+    wrote_ok = any(
+        getattr(s, "tool", "") in ("apply_patch", "write_file") and s.ok for s in steps
+    )
+    # 未读够（信息不足）或已经写过（进入验证阶段）都不收窄
+    if read_ok < 2 or wrote_ok:
+        return schemas, ""
+    narrowed = [
+        s for s in schemas if s.get("function", {}).get("name") in _WRITE_TOOLS
+    ]
+    # 防御：收窄后若一个工具都不剩（注册表异常），保持原样避免死锁
+    if not narrowed:
+        return schemas, ""
+    note = (
+        "\n\n# 本轮可用工具已收窄\n"
+        "你已读过目标文件（信息足够）。本轮只开放 apply_patch / write_file / "
+        "run_tests——请立即用 apply_patch 或 write_file 落实修改，然后 run_tests 验证。"
+    )
+    return narrowed, note
 
 
 # ── guard：审查节点 ───────────────────────────────────────────────────────────

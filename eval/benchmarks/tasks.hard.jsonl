@@ -1,0 +1,5 @@
+{"task_id": "t007", "repo": "repos/repo_007_index_off_by_one", "test_command": "python -m pytest -q .", "description": "修复 second() 的索引错误", "bug_type": "off_by_one", "expected_files": ["access.py"]}
+{"task_id": "t012", "repo": "repos/repo_012_list_mutation", "test_command": "python -m pytest -q .", "description": "修复 collect() 的重复追加", "bug_type": "list_mutation", "expected_files": ["collect.py"]}
+{"task_id": "t013", "repo": "repos/repo_013_recursion_base", "test_command": "python -m pytest -q .", "description": "修复 countdown() 的递归递减", "bug_type": "recursion_base", "expected_files": ["countdown.py"]}
+{"task_id": "t023", "repo": "repos/repo_023_palindrome_logic", "test_command": "python -m pytest -q .", "description": "修复 is_palindrome() 的比较逻辑", "bug_type": "wrong_formula", "expected_files": ["palindrome.py"]}
+{"task_id": "t028", "repo": "repos/repo_028_bsearch_bounds", "test_command": "python -m pytest -q .", "description": "修复 bsearch() 的区间更新方向", "bug_type": "wrong_branch", "expected_files": ["bsearch.py"]}
