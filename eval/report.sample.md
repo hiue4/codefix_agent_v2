@@ -4,14 +4,14 @@
 # CodeFix Agent 评估报告
 
 - 任务总数: 3｜通过: 3｜pass@1: 100.0%
-- 平均步数: 3.7｜平均 tokens: 1250｜平均成本: $0.0007｜平均耗时: 651ms
+- 平均步数: 3.7｜平均 tokens: 1250｜平均成本: ¥0.0050｜平均耗时: 691ms
 - 工具调用合法率: 100.0%｜审批触发率: 100.0%
 
 ## 四模式对比
 
-| 模式 | pass@1 | avg_steps | avg_tokens | avg_cost_usd | avg_duration_ms |
+| 模式 | pass@1 | avg_steps | avg_tokens | avg_cost | avg_duration_ms |
 |---|---|---|---|---|---|
-| single_shot | 100.0% | 1.0 | 150 | $0.0000 | 579ms |
-| react | 100.0% | 3.0 | 750 | $0.0004 | 611ms |
-| plan_execute | 100.0% | 3.0 | 900 | $0.0005 | 660ms |
-| multiagent | 100.0% | 5.0 | 2100 | $0.0011 | 682ms |
+| single_shot | 100.0% | 1.0 | 150 | ¥0.0000 | 645ms |
+| react | 100.0% | 3.0 | 750 | ¥0.0030 | 671ms |
+| plan_execute | 100.0% | 3.0 | 900 | ¥0.0036 | 672ms |
+| multiagent | 100.0% | 5.0 | 2100 | ¥0.0084 | 729ms |

@@ -214,18 +214,55 @@ def _fmt_duration(ms: Any) -> str:
     return f"{int(ms) / 1000:.1f}s"
 
 
-def _fmt_cost(cost: Any) -> str:
-    """成本浮点 → 美元字符串；None（未结算）显示占位符。
+def _fmt_cost(cost: Any, symbol: str = "¥") -> str:
+    """成本浮点 → 带币种符号的字符串；None（未结算）显示占位符。
 
     Args:
-        cost: cost_usd 字段值（float 或 None）。
+        cost: cost_usd 字段值（float 或 None；历史字段名保留，币种按
+            settings.llm.currency 解释，默认人民币 ¥）。
+        symbol: 币种显示符号（默认 ¥；由调用方传 settings 的符号）。
 
     Returns:
-        形如 "$0.0012" 的字符串；None 时返回 "—"。
+        形如 "¥0.0012" 的字符串；None 时返回 "—"。
     """
     if cost is None:
         return "—"
-    return f"${float(cost):.4f}"
+    return f"{symbol}{float(cost):.4f}"
+
+
+def _fmt_started_at(created_at: Any) -> str:
+    """runs 表 created_at（ISO 带微秒/时区）→ 本地可读时间点。
+
+    Args:
+        created_at: ISO 8601 时间戳字符串（如 2026-12-02T09:28:32.210832+08:00）。
+
+    Returns:
+        "2026-12-02 09:28:32" 形式；空值/坏值原样返回（防炸渲染）。
+    """
+    if not created_at:
+        return "—"
+    text = str(created_at)
+    try:
+        return text[:19].replace("T", " ")
+    except Exception:  # noqa: BLE001 - 纯字符串切片不会抛，防御性兜底
+        return text
+
+
+def _fmt_repo(repo: Any) -> str:
+    """runs 表 repo（快照工作区全路径）→ 有意义的短名。
+
+    Args:
+        repo: 仓库/工作区路径字符串（如 …\\eval-20261202\\t008_react）。
+
+    Returns:
+        路径末段（任务/工作区名，如 "t008_react"）；空值显示 "—"。
+        快照隔离后 repo 列记录的是工作区副本路径，全路径又长又含系统
+        临时目录——末段即「任务 ID × 模式」，对人才有意义。
+    """
+    if not repo:
+        return "—"
+    text = str(repo).replace("\\", "/").rstrip("/")
+    return text.rsplit("/", 1)[-1]
 
 
 def _fmt_success(value: Any) -> str:
@@ -323,18 +360,24 @@ def render_runs(settings: Settings) -> None:
         rows: list[dict[str, Any]] = [
             {
                 "run_id": r["run_id"],
+                "开始时间": _fmt_started_at(r.get("created_at")),
                 "模式": r.get("mode", ""),
                 "状态": r.get("status", ""),
                 "成功": _fmt_success(r.get("success")),
                 "步数": r.get("steps") if r.get("steps") is not None else "—",
                 "耗时": _fmt_duration(r.get("duration_ms")),
-                "成本": _fmt_cost(r.get("cost_usd")),
-                "仓库": r.get("repo", ""),
+                "成本": _fmt_cost(
+                    r.get("cost_usd"), settings.llm.currency_symbol
+                ),
+                "任务/工作区": _fmt_repo(r.get("repo")),
             }
             for r in runs
         ]
         st.dataframe(rows, use_container_width=True, hide_index=True)
-        st.caption(f"数据源：runs 表（{settings.db_path()}），按创建时间倒序，最多 200 条。")
+        st.caption(
+            f"数据源：runs 表（{settings.db_path()}），按创建时间倒序，最多 200 条。"
+            "「任务/工作区」列为快照副本名（任务 ID × 模式）；全路径见 Run Detail 页。"
+        )
 
     st.divider()
     st.subheader("新任务")
@@ -427,7 +470,8 @@ def render_run_detail(settings: Settings) -> None:
         f"- 状态: **{info.get('status', '?')}** · 模式: `{info.get('mode', '?')}`",
         f"- 仓库: `{info.get('repo', '')}`",
         f"- 测试命令: `{task.get('test_command', '')}`",
-        f"- 步数: {steps_text} · 成本: {_fmt_cost(info.get('cost_usd'))}",
+        f"- 步数: {steps_text} · 成本: "
+        f"{_fmt_cost(info.get('cost_usd'), settings.llm.currency_symbol)}（估算）",
     ]
     if task.get("description"):
         meta_lines.append(f"- Issue 描述: {task['description']}")
@@ -613,7 +657,9 @@ def render_evaluation(settings: Settings) -> None:
     cols[1].metric("通过", str(report.get("passed", 0)))
     cols[2].metric("pass@1", f"{float(report.get('pass_at_1', 0.0)):.1%}")
     cols[3].metric("平均步数", f"{float(report.get('avg_steps', 0.0)):.1f}")
-    cols[4].metric("平均成本", f"${float(report.get('avg_cost_usd', 0.0)):.4f}")
+    cols[4].metric(
+        "平均成本", f"{settings.llm.currency_symbol}{float(report.get('avg_cost_usd', 0.0)):.4f}"
+    )
 
     # 四模式对比块：single_shot（baseline）优先 + 三种 Agent 模式按规范顺序
     blocks: list[tuple[str, dict[str, Any]]] = []
@@ -641,7 +687,10 @@ def render_evaluation(settings: Settings) -> None:
                     "pass@1": f"{float(b.get('pass_at_1', 0.0)):.1%}",
                     "avg_steps": f"{float(b.get('avg_steps', 0.0)):.1f}",
                     "avg_tokens": f"{float(b.get('avg_tokens', 0.0)):.0f}",
-                    "avg_cost_usd": f"${float(b.get('avg_cost_usd', 0.0)):.4f}",
+                    "avg_cost": (
+                        f"{settings.llm.currency_symbol}"
+                        f"{float(b.get('avg_cost_usd', 0.0)):.4f}"
+                    ),
                     "avg_duration_ms": f"{float(b.get('avg_duration_ms', 0.0)):.0f}ms",
                 }
                 for name, b in blocks

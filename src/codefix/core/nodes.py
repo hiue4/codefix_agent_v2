@@ -79,9 +79,9 @@ NODE_LOCATOR = "locator"
 NODE_REPAIRER = "repairer"
 NODE_CRITIC = "critic"
 
-# 近似单价（美元 / 百万 token）：仅相对比较用，非账单（规格 §8.6 finalize）
-_COST_INPUT_PER_M = 0.27
-_COST_OUTPUT_PER_M = 1.10
+# 估算单价的内置兜底值已并入 estimate_cost 的默认分支（settings 缺省时
+# 与 config/settings.yaml 的默认单价同源；历史美元口径 $0.27/$1.10 已随
+# 「成本改人民币、单价可配置」一并废弃）。
 
 
 class GraphDeps:
@@ -193,19 +193,29 @@ def now_ms() -> int:
     return int(time.monotonic() * 1000)
 
 
-def estimate_cost(prompt_tokens: int, completion_tokens: int) -> float:
-    """用近似单价估算美元成本（规格：仅相对比较，非账单）。
+def estimate_cost(prompt_tokens: int, completion_tokens: int, settings: Any = None) -> float:
+    """按配置单价估算成本（规格：仅相对比较，非账单）。
 
     Args:
         prompt_tokens: 提示词 token 总量。
         completion_tokens: 补全 token 总量。
+        settings: 全量配置（读 llm.price_input_per_m /
+            price_output_per_m，人民币默认 ¥2/¥8 每百万——DeepSeek 官网
+            定价口径，可配置覆盖）；None 时用内置默认同款单价。
 
     Returns:
-        估算成本（美元），保留 6 位小数。
+        估算成本（币种由 settings.llm.currency 决定，默认 CNY），
+        保留 6 位小数。真实账单以平台后台为准。
     """
+    if settings is not None:
+        price_in = float(settings.llm.price_input_per_m)
+        price_out = float(settings.llm.price_output_per_m)
+    else:
+        # 无配置场景（测试桩）用与默认配置一致的单价
+        price_in, price_out = 2.0, 8.0
     return round(
-        prompt_tokens / 1_000_000 * _COST_INPUT_PER_M
-        + completion_tokens / 1_000_000 * _COST_OUTPUT_PER_M,
+        prompt_tokens / 1_000_000 * price_in
+        + completion_tokens / 1_000_000 * price_out,
         6,
     )
 
@@ -1024,7 +1034,9 @@ def make_finalize_node(deps: GraphDeps) -> Callable[[dict], dict]:
             steps=usage.steps,
             prompt_tokens=usage.prompt_tokens,
             completion_tokens=usage.completion_tokens,
-            cost_usd=estimate_cost(usage.prompt_tokens, usage.completion_tokens),
+            cost_usd=estimate_cost(
+                usage.prompt_tokens, usage.completion_tokens, deps.settings
+            ),
             duration_ms=usage.elapsed_ms,
             final_output=final_output,
             patches=state.get("patches", []),

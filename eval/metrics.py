@@ -71,13 +71,22 @@ class EvalReport:
             "modes": self.modes,
         }
 
-    def to_markdown(self) -> str:
-        """渲染人读 markdown（含四模式对比表，规格 §8.12/AC18）。"""
+    def to_markdown(self, currency_symbol: str = "¥") -> str:
+        """渲染人读 markdown（含四模式对比表，规格 §8.12/AC18）。
+
+        Args:
+            currency_symbol: 成本显示符号（默认 ¥；调用方按
+                settings.llm.currency 传入，历史美元口径已废弃）。
+
+        Returns:
+            markdown 文本：汇总指标 + 四模式对比表 + 失败分类明细。
+        """
         lines = ["# CodeFix Agent 评估报告", ""]
         lines.append(f"- 任务总数: {self.total}｜通过: {self.passed}｜pass@1: {self.pass_at_1:.1%}")
         lines.append(
             f"- 平均步数: {self.avg_steps:.1f}｜平均 tokens: {self.avg_tokens:.0f}"
-            f"｜平均成本: ${self.avg_cost_usd:.4f}｜平均耗时: {self.avg_duration_ms:.0f}ms"
+            f"｜平均成本: {currency_symbol}{self.avg_cost_usd:.4f}"
+            f"｜平均耗时: {self.avg_duration_ms:.0f}ms"
         )
         lines.append(
             f"- 工具调用合法率: {self.tool_call_valid_rate:.1%}"
@@ -88,7 +97,7 @@ class EvalReport:
         # 四模式对比表：single_shot 基线 + 三种 Agent 模式同台（AC18）
         lines.append("## 四模式对比")
         lines.append("")
-        lines.append("| 模式 | pass@1 | avg_steps | avg_tokens | avg_cost_usd | avg_duration_ms |")
+        lines.append("| 模式 | pass@1 | avg_steps | avg_tokens | avg_cost | avg_duration_ms |")
         lines.append("|---|---|---|---|---|---|")
         rows: list[tuple[str, dict[str, Any]]] = []
         if self.baseline:
@@ -101,7 +110,7 @@ class EvalReport:
                 f"| {name} | {block.get('pass_at_1', 0.0):.1%}"
                 f" | {block.get('avg_steps', 0.0):.1f}"
                 f" | {block.get('avg_tokens', 0.0):.0f}"
-                f" | ${block.get('avg_cost_usd', 0.0):.4f}"
+                f" | {currency_symbol}{block.get('avg_cost_usd', 0.0):.4f}"
                 f" | {block.get('avg_duration_ms', 0.0):.0f}ms |"
             )
         lines.append("")

@@ -5,6 +5,12 @@ llm:
   api_key: ""                   # 留空 → 读环境变量 DEEPSEEK_API_KEY / OPENAI_API_KEY
   temperature: 0.0
   max_tokens: 4096
+  # 成本估算单价（每百万 token，人民币）：默认取 DeepSeek 官网 2025-02 定价
+  # 口径；官方调价后在此同步修改。成本永远只是估算值（模式间横向比较用），
+  # 真实账单以 DeepSeek 平台后台为准。
+  price_input_per_m: 2.0
+  price_output_per_m: 8.0
+  currency: "CNY"               # 成本显示币种：CNY → ¥；USD → $
 
 agent:
   mode: "plan_execute"          # react | plan_execute | multiagent

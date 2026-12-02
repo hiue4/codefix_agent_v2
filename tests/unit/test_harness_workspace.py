@@ -71,6 +71,36 @@ def test_load_benchmark_prefers_bench_relative_for_subset(
     assert tasks[0]["repo_abs"] == str(repo.resolve())
 
 
+def test_run_default_workspace_under_project_dir(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """默认快照根目录在项目 data/workspaces/eval-<时间戳> 下且跑完自动清理。
+
+    实测动机：%TEMP%（C 盘）路径曾出现在 runs 表造成误导，且大仓库快照
+    挤压系统盘——默认位置改为项目目录（README 已同步说明）。
+    """
+    monkeypatch.chdir(tmp_path)  # data/workspaces 相对 cwd（CLI 场景为项目根）
+    h = EvalHarness(settings)
+    # 打桩跑批：不真实执行任务，只验证根目录的创建与清理生命周期
+    h._load_benchmark = lambda p: [
+        {"task_id": "t001", "repo_abs": str(tmp_path), "test_command": "pytest",
+         "expected_files": ["calc.py"]}
+    ]
+    h._run_one = lambda info, mode: {
+        "task_id": info["task_id"], "mode": mode, "run_id": "run-x",
+        "success": True, "status": "DONE", "steps": 1, "tokens": 10,
+        "cost_usd": 0.0, "duration_ms": 1, "patches": [],
+        "tool_total": 1, "tool_valid": 1, "had_approval": False,
+        "task_info": info, "workspace": "stub",
+    }
+    report = h.run("dummy.jsonl", mode="react")
+    assert report.total == 1
+    # 根目录落在项目 data/workspaces/ 下，且跑批结束已清空 eval-* 副本
+    ws_root = tmp_path / "data" / "workspaces"
+    assert ws_root.is_dir()
+    assert not list(ws_root.glob("eval-*")), "默认快照根目录应在跑完后自动清理"
+
+
 def test_harness_verbose_progress_output(settings: Settings, tmp_path: Path, capsys) -> None:  # noqa: ANN001
     """verbose=True 逐任务打印进度行；False 完全静音（长跑批可观测性）。"""
     from codefix.core.types import ChatResponse, ToolCall

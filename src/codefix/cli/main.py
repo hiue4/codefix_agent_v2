@@ -164,7 +164,7 @@ def run(
         console.print_json(json.dumps(result.to_dict(), ensure_ascii=False))
     else:
         result = runner.run(task, on_update=_make_display(settings))
-        _print_result(result)
+        _print_result(result, settings)
     # 副本模式下提示修好的代码在哪（补丁证据已同时存 patches 表）
     if copy and workspace_note and not json_output:
         console.print(f"[cyan]{workspace_note}（修好的代码与 diff 都在这里）[/cyan]")
@@ -225,11 +225,12 @@ def _make_display(settings: Settings):  # noqa: ANN202 - 闭包签名
     return on_update
 
 
-def _print_result(result: RunResult) -> None:
+def _print_result(result: RunResult, settings: Settings) -> None:
     """打印 Run 结算摘要与补丁 diff。
 
     Args:
         result: Run 结算（状态/用量/补丁/分角色账单）。
+        settings: 全量配置（成本币种符号从 llm.currency 解析）。
 
     Returns:
         无（纯控制台渲染）。
@@ -239,7 +240,8 @@ def _print_result(result: RunResult) -> None:
     total_tokens = result.prompt_tokens + result.completion_tokens
     console.print(
         f"  步数 {result.steps} · tokens {total_tokens}"
-        f" · 耗时 {result.duration_ms}ms · 成本≈${result.cost_usd}"
+        f" · 耗时 {result.duration_ms}ms"
+        f" · 成本≈{settings.llm.currency_symbol}{result.cost_usd:.4f}（估算值，非账单）"
     )
     if result.final_output:
         console.print(f"  终态: {result.final_output}")
@@ -414,7 +416,11 @@ def eval_cmd(
     json_path.write_text(
         json.dumps(result.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    md_path.write_text(result.to_markdown(), encoding="utf-8")
+    # 报告货币符号跟配置走（默认 CNY → ¥）；成本口径见 settings.llm 注释
+    md_path.write_text(
+        result.to_markdown(currency_symbol=settings.llm.currency_symbol),
+        encoding="utf-8",
+    )
     console.print(f"报告已写入: [bold]{json_path}[/bold] / [bold]{md_path}[/bold]")
 
 

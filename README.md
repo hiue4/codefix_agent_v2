@@ -77,7 +77,9 @@ codefix eval --bench eval/benchmarks/tasks.jsonl --baseline single_shot --report
 
 **快照隔离**：评估跑批对每个任务 × 模式都先快照一份仓库副本（Agent 只在副本上
 执行），原始基准仓库全程零改动——跑批可无限次重复，不需要 `generate.py` 重建。
-副本默认放在临时目录、跑完自动清理；想保留副本核对「修好的那份代码」时：
+副本默认放在**项目目录** `data/workspaces/eval-<时间戳>/` 下、跑完自动清理
+（不占系统盘；`codefix run --copy` 的工作区也统一在 `data/workspaces/`）；
+想保留副本核对「修好的那份代码」时：
 
 ```powershell
 codefix eval --bench eval/benchmarks/tasks.jsonl --baseline single_shot `
@@ -85,6 +87,9 @@ codefix eval --bench eval/benchmarks/tasks.jsonl --baseline single_shot `
 ```
 
 产出 `report.json`（机读）与 `report.md`（人读，含四模式对比表与失败分类）。
+**成本口径**：估算值（单价取自 `settings.yaml` 的 `llm.price_input_per_m` /
+`price_output_per_m`，默认人民币 ¥2/¥8 每百万 token——DeepSeek 官网定价口径，
+官方调价后改配置即可），用于模式间横向比较，真实账单以平台后台为准。
 
 > 样例：`eval/report.sample.md` 是 **OracleLLM（伪 LLM）驱动**的管道演示样例（任务子集
 > = t001），顶部有显式声明——**其数字不构成真实评估结论**。真实评估请配置

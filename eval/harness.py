@@ -93,17 +93,22 @@ class EvalHarness:
         self._runs = []
 
         # 工作区根目录：每个任务 × 模式一个仓库快照副本（隔离写入，原始
-        # 基准仓库零改动）。keep_workspace_dir 指定时保留副本供事后核对
-        # 「修好的那份代码」；否则用临时目录、run 结束自动清理。
-        import tempfile
+        # 基准仓库零改动）。默认放**项目目录下** data/workspaces/eval-<时间戳>/
+        # ——不再用系统 %TEMP%（实测教训：C 盘路径出现在 runs 表里造成误导，
+        # 且大仓库快照会挤压系统盘）；keep_workspace_dir 指定时改用该目录
+        # 并保留副本供事后核对，默认跑完自动清理。
+        import datetime
+        import shutil
 
-        cleanup: Any = None
+        cleanup_path: Any = None
         if self.keep_workspace_dir:
             self._workspace_root = Path(self.keep_workspace_dir)
             self._workspace_root.mkdir(parents=True, exist_ok=True)
         else:
-            cleanup = tempfile.TemporaryDirectory(prefix="codefix-eval-")
-            self._workspace_root = Path(cleanup.name)
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            self._workspace_root = Path("data/workspaces") / f"eval-{stamp}"
+            self._workspace_root.mkdir(parents=True, exist_ok=True)
+            cleanup_path = self._workspace_root
 
         # 逐模式逐任务：同一任务在每种模式下都拿到全新 buggy 快照
         try:
@@ -116,9 +121,10 @@ class EvalHarness:
                     record = self._run_single_shot(task_info)
                     self._runs.append(record)
         finally:
-            # finally 清理：评估异常中断也不泄漏临时目录
-            if cleanup is not None:
-                cleanup.cleanup()
+            # finally 清理：评估异常中断也不在项目目录留垃圾；删除失败
+            # （Windows 文件占用等）静默忽略——清理失败不应吞掉评估结果
+            if cleanup_path is not None:
+                shutil.rmtree(cleanup_path, ignore_errors=True)
             self._workspace_root = None
 
         return self._aggregate(modes, baseline)

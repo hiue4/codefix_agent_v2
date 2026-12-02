@@ -407,7 +407,9 @@ class AgentRunner:
             steps=usage.steps,
             prompt_tokens=usage.prompt_tokens,
             completion_tokens=usage.completion_tokens,
-            cost_usd=estimate_cost(usage.prompt_tokens, usage.completion_tokens),
+            cost_usd=estimate_cost(
+                usage.prompt_tokens, usage.completion_tokens, self.settings
+            ),
             duration_ms=usage.elapsed_ms,
             final_output=str(values.get("final_output", "")),
             patches=list(values.get("patches", [])),
@@ -442,7 +444,9 @@ class AgentRunner:
             steps=usage.steps,
             prompt_tokens=usage.prompt_tokens,
             completion_tokens=usage.completion_tokens,
-            cost_usd=estimate_cost(usage.prompt_tokens, usage.completion_tokens),
+            cost_usd=estimate_cost(
+                usage.prompt_tokens, usage.completion_tokens, self.settings
+            ),
             duration_ms=usage.elapsed_ms,
             final_output=message,
             patches=list(values.get("patches", [])),

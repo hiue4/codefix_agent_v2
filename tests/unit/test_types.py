@@ -65,6 +65,27 @@ def test_chat_response_token_properties() -> None:
     assert full.total_tokens == 7
 
 
+def test_estimate_cost_cny_configurable() -> None:
+    """成本估算：人民币默认单价（¥2/¥8 每百万）且随配置走。"""
+    from codefix.core.nodes import estimate_cost
+    from codefix.core.settings import Settings
+
+    conf = Settings()
+    # 默认价来自 DeepSeek 官网人民币定价口径（settings.yaml 可覆盖）
+    assert estimate_cost(1_000_000, 0, conf) == 2.0
+    assert estimate_cost(0, 1_000_000, conf) == 8.0
+    assert estimate_cost(500_000, 250_000, conf) == 3.0
+    # 币种符号解析
+    assert conf.llm.currency_symbol == "¥"
+    conf.llm.currency = "USD"
+    assert conf.llm.currency_symbol == "$"
+    # settings 缺省（测试桩场景）走同款默认价
+    assert estimate_cost(1_000_000, 0) == 2.0
+    # 自定义单价即时生效
+    conf.llm.price_input_per_m = 4.0
+    assert estimate_cost(1_000_000, 0, conf) == 4.0
+
+
 def test_run_result_to_dict_roundtrip() -> None:
     """RunResult：序列化含 usage_by_agent 与 patches。"""
     result = RunResult(

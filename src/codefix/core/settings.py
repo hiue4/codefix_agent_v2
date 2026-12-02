@@ -40,13 +40,21 @@ class ConfigError(Exception):
 class LLMSettings:
     """LLM 接入配置。
 
-    Attributes:
+    关键属性：
         provider: deepseek（默认）| openai | openai_native。
         model: 模型名，默认 deepseek-chat，可切 deepseek-reasoner。
         base_url: OpenAI 兼容端点地址。
         api_key: 密钥；留空时按解析顺序回退环境变量。
         temperature: 采样温度（0.0 确定性优先）。
         max_tokens: 单次补全上限。
+        price_input_per_m / price_output_per_m: 每**百万 token** 的估算单价，
+            默认按 DeepSeek 官网人民币定价（2.0 / 8.0，2025-02 公布口径）；
+            官方调价后在此或 settings.yaml 同步修改——成本永远只是估算值，
+            用于模式间横向比较，真实账单以平台后台为准。
+        currency: 成本币种标签（"CNY"→显示 ¥；"USD"→显示 $）。
+
+    生命周期：进程内由 load_settings 构造一次；估算单价可被 CLI 参数
+    或 yaml 覆盖，运行中不热更新。
     """
 
     provider: str = "deepseek"
@@ -55,6 +63,22 @@ class LLMSettings:
     api_key: str = ""
     temperature: float = 0.0
     max_tokens: int = 4096
+    price_input_per_m: float = 2.0
+    price_output_per_m: float = 8.0
+    currency: str = "CNY"
+
+    @property
+    def currency_symbol(self) -> str:
+        """按币种标签返回显示符号（¥ / $ / 原标签）。
+
+        Returns:
+            "CNY"→"¥"；"USD"→"$"；其它值原样返回（防未知配置炸渲染）。
+
+        Args:
+            无（纯读 self.currency）。
+        """
+        mapping = {"CNY": "¥", "USD": "$"}
+        return mapping.get(self.currency.upper(), self.currency)
 
 
 @dataclass
@@ -295,6 +319,9 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
         "api_key": "",
         "temperature": 0.0,
         "max_tokens": 4096,
+        "price_input_per_m": 2.0,
+        "price_output_per_m": 8.0,
+        "currency": "CNY",
     },
     "agent": {
         "mode": "plan_execute",
