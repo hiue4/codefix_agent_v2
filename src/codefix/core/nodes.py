@@ -515,6 +515,17 @@ def make_decide_node(deps: GraphDeps) -> Callable[[dict], dict]:
         Side Effects:
             发出 llm_call 事件；多调用时发出「已入队」提示事件。
         """
+        # 强制调用优先（结构闸注入）：repairer 有补丁未验证被拒收报告时，
+        # 结构闸直接预填 run_tests——验证不经过模型意愿（实测教训：口头的
+        # 「必须先跑测试」在 temperature=0 下镇不住，模型会反复读文件/
+        # git_diff 确认而不肯发 run_tests，把好补丁拖到烧光预算）。
+        forced: ToolCall | None = state.get("force_tool_call")
+        if forced is not None:
+            return {
+                "current_tool_call": forced,
+                "force_tool_call": None,  # 一次性：消费后清空防重放
+            }
+
         # 队列排空：上一轮缓存的多余调用直接出队执行——不花 LLM 调用，
         # 模型一次发出的成组意图（如 read + edit）得以完整兑现
         pending: list[ToolCall] = state.get("pending_tool_calls") or []
@@ -543,14 +554,16 @@ def make_decide_node(deps: GraphDeps) -> Callable[[dict], dict]:
         user_message = Message(role="user", content=prompt)
         # 内层角色职责强化（multiagent 实测病灶）：repairer 没有反思节点
         # 引导，temperature=0 下会无限读文件/跑测试而不肯动手修改——
-        # 单 Agent 模式能修正是靠 reflect 每轮注入「用 apply_patch 改」
-        # 的引导，这里以持久职责提醒补齐同等信号。
+        # 单 Agent 模式能修正是靠 reflect 每轮注入引导，这里以持久的
+        # 正向流程链补齐（负向禁令实测会强化回避，改为一串「先做什么」）。
         if state.get("role") == "repairer":
             prompt = (
                 prompt
-                + "\n\n# 职责提醒（repairer）\n"
-                "你的任务是修改代码：在用 apply_patch 或 write_file 成功改动文件之前，"
-                "不要调用 run_tests、不要重复读取已读过的文件。"
+                + "\n\n# 职责提醒（repairer 的标准流程）\n"
+                "1. read_file 确认目标文件当前内容；\n"
+                "2. 用 apply_patch 或 write_file 修改代码；\n"
+                "3. 修改完成后**立即调用 run_tests 验证**；\n"
+                "4. 测试通过后交报告。已读过的文件不要重复读取。"
             )
             user_message = Message(role="user", content=prompt)
         try:

@@ -58,6 +58,7 @@ from codefix.core.types import (
     GuardDecision,
     Message,
     Step,
+    ToolCall,
     Usage,
 )
 
@@ -285,9 +286,10 @@ def make_report_node(
             发 agent_report 事件；写 report 里程碑步（steps 表 + 事件流）。
         """
         task: Task = state["task"]
-        # 结构闸（防偷懒收尾，两轮评估的失败主因）：repairer 已有成功的
-        # 写工具步、但测试未通过且内层预算未耗尽 → 拒收报告，打回 decide
-        # 强制先跑 run_tests。放在 LLM 调用之前——拦截不花 token。
+        # 结构闸（防偷懒收尾 + 强制验证）：repairer 已有成功的写工具步、
+        # 但测试未通过且内层预算未耗尽 → 拒收报告，并**预填强制 run_tests
+        # 调用**——验证不经过模型意愿（实测：口头打回在 temperature=0
+        # 下无效，模型会反复读文件确认而不肯跑测试，拖到烧光预算）。
         if role == "repairer":
             has_write_ok = any(
                 getattr(s, "tool", "") in ("apply_patch", "write_file")
@@ -301,10 +303,12 @@ def make_report_node(
             ):
                 return {
                     "last_observation": (
-                        "[ERROR] 你已修改了文件，但 run_tests 尚未通过——"
-                        "必须先调用 run_tests 验证修复效果，验证通过后才能交报告"
+                        "[结构闸] 你已修改了文件，现在强制执行 run_tests 验证"
+                        "修复效果；通过后才能交报告"
                     ),
                     "report_blocked": True,
+                    "force_tool_call": ToolCall(id="forced-verify", name="run_tests",
+                                                arguments={}),
                 }
         template = deps.settings.load_prompt(role, fallback="")
         prompt = (

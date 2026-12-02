@@ -247,6 +247,24 @@ def test_multiagent_subgraph_interrupt_resume(
     assert not any(p["run_id"] == result.run_id for p in pending)
 
 
+def test_multiagent_budget_fairness(multi_settings: Settings, task_of: Task) -> None:
+    """multiagent 预算公平性：全局步数用 agents.multiagent_max_steps（40）。
+
+    实测教训：20 步单一 Agent 预算对三角色协作结构性不公平——一轮评估
+    14 失败中 8 条是步数触顶而非修不动。
+    """
+    from codefix.core.runner import AgentRunner
+    from tests.fixtures.llm import FakeLLM
+
+    assert multi_settings.agents.multiagent_max_steps == 40
+    multi_settings.agent.max_steps = 20
+    runner = AgentRunner.create(multi_settings, llm=FakeLLM())
+    # _prepare_for_task 按 multiagent 模式覆盖全局步数预算
+    deps = runner._prepare_for_task(task_of)
+    assert multi_settings.agent.max_steps == 40
+    assert deps.guard.settings.agent.max_steps == 40
+
+
 def test_repairer_structural_gate_forces_verification(
     multi_settings: Settings, toy_repo: Path, task_of: Task
 ) -> None:

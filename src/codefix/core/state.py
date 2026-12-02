@@ -118,6 +118,7 @@ class AgentState(TypedDict, total=False):
     last_elapsed_ms: int
     last_tool_ok: bool
     run_result: object
+    force_tool_call: ToolCall | None  # 结构闸注入的强制调用（不经过 LLM 意愿）
 
 
 class AgentInnerState(TypedDict, total=False):
@@ -172,6 +173,7 @@ class AgentInnerState(TypedDict, total=False):
     usage: Usage
     report: AgentReport | None
     report_blocked: bool  # 结构闸标记：repairer 有补丁未验证被拒收报告（防虚报）
+    force_tool_call: ToolCall | None  # 结构闸注入的强制验证调用（测试即奖励的结构化落实）
     steps: Annotated[list[Step], operator.add]
     patches: Annotated[list[dict], operator.add]
     last_thought: str

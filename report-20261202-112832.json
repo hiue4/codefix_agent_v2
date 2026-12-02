@@ -1,0 +1,136 @@
+{
+  "total": 90,
+  "passed": 76,
+  "pass_at_1": 0.8444444444444444,
+  "avg_steps": 8.155555555555555,
+  "avg_tokens": 17094.9,
+  "avg_cost_usd": 0.0421006,
+  "avg_duration_ms": 12335.377777777778,
+  "tool_call_valid_rate": 0.8896457765667575,
+  "approval_rate": 1.0,
+  "failures": [
+    {
+      "task_id": "t004",
+      "mode": "multiagent",
+      "run_id": "run-c58230129b28",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t007",
+      "mode": "multiagent",
+      "run_id": "run-e5edf5d5e3f3",
+      "category": "budget_exceeded"
+    },
+    {
+      "task_id": "t008",
+      "mode": "multiagent",
+      "run_id": "run-b08ef27d21de",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t009",
+      "mode": "multiagent",
+      "run_id": "run-4b916b35ac67",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t011",
+      "mode": "multiagent",
+      "run_id": "run-1d3bc81ceb3d",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t012",
+      "mode": "multiagent",
+      "run_id": "run-2557f8999856",
+      "category": "budget_exceeded"
+    },
+    {
+      "task_id": "t013",
+      "mode": "multiagent",
+      "run_id": "run-cfd11d4f75a3",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t016",
+      "mode": "multiagent",
+      "run_id": "run-1b5b15f84921",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t017",
+      "mode": "multiagent",
+      "run_id": "run-2d1e16f84e15",
+      "category": "budget_exceeded"
+    },
+    {
+      "task_id": "t019",
+      "mode": "multiagent",
+      "run_id": "run-d41bf79fe673",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t022",
+      "mode": "multiagent",
+      "run_id": "run-5843bc52a445",
+      "category": "budget_exceeded"
+    },
+    {
+      "task_id": "t023",
+      "mode": "multiagent",
+      "run_id": "run-9228efc3a71d",
+      "category": "budget_exceeded"
+    },
+    {
+      "task_id": "t024",
+      "mode": "multiagent",
+      "run_id": "run-43bd3c4086e7",
+      "category": "budget_exceeded"
+    },
+    {
+      "task_id": "t028",
+      "mode": "multiagent",
+      "run_id": "run-506ba2f77bf1",
+      "category": "budget_exceeded"
+    }
+  ],
+  "mode": "react plan_execute multiagent",
+  "baseline": {
+    "total": 30,
+    "passed": 30,
+    "pass_at_1": 1.0,
+    "avg_steps": 1.0,
+    "avg_tokens": 213.23333333333332,
+    "avg_cost_usd": 0.0,
+    "avg_duration_ms": 1180.0666666666666
+  },
+  "modes": {
+    "react": {
+      "total": 30,
+      "passed": 30,
+      "pass_at_1": 1.0,
+      "avg_steps": 5.433333333333334,
+      "avg_tokens": 12688.366666666667,
+      "avg_cost_usd": 0.030527533333333336,
+      "avg_duration_ms": 9452.266666666666
+    },
+    "plan_execute": {
+      "total": 30,
+      "passed": 30,
+      "pass_at_1": 1.0,
+      "avg_steps": 3.2666666666666666,
+      "avg_tokens": 9759.633333333333,
+      "avg_cost_usd": 0.02390046666666667,
+      "avg_duration_ms": 6883.733333333334
+    },
+    "multiagent": {
+      "total": 30,
+      "passed": 16,
+      "pass_at_1": 0.5333333333333333,
+      "avg_steps": 15.766666666666667,
+      "avg_tokens": 28836.7,
+      "avg_cost_usd": 0.0718738,
+      "avg_duration_ms": 20670.133333333335
+    }
+  }
+}

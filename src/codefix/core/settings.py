@@ -133,10 +133,14 @@ class AgentsSettings:
 
     Attributes:
         supervisor_max_hops: supervisor 派活次数上限（MAX_HOPS）。
+        multiagent_max_steps: multiagent 全局步数预算（覆盖 agent.max_steps，
+            默认 40）——三角色协作天然步数多，20 步单一 Agent 预算对其
+            结构性不公平（实测：一轮评估 14 失败中 8 条步数触顶）。
         inner_steps: 每角色单次派活的 decide 次数上限。
     """
 
     supervisor_max_hops: int = 6
+    multiagent_max_steps: int = 40
     inner_steps: dict[str, int] = field(
         default_factory=lambda: {"locator": 6, "repairer": 8, "critic": 2}
     )
@@ -341,6 +345,7 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
     "guard": {"test_file_policy": "protect"},
     "agents": {
         "supervisor_max_hops": 6,
+        "multiagent_max_steps": 40,
         "inner_steps": {"locator": 6, "repairer": 8, "critic": 2},
     },
     "context": {

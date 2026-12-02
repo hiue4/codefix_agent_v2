@@ -205,6 +205,11 @@ class AgentRunner:
         planner = Planner(self._llm, self.settings)
         reflector = Reflector(self._llm, self.settings)
         mode = self.settings.agent.mode
+        # 预算公平性：multiagent 三角色协作天然步数多，用 agents 节的
+        # 专属预算（默认 40）覆盖单一 Agent 的 max_steps——实测单 20 步
+        # 对 multiagent 结构性不公平（一轮评估 14 失败中 8 条步数触顶）
+        if mode == "multiagent" and self.settings.agents.multiagent_max_steps:
+            self.settings.agent.max_steps = self.settings.agents.multiagent_max_steps
         return GraphDeps(
             settings=self.settings,
             llm=self._llm,
