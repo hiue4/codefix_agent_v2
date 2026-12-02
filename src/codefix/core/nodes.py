@@ -566,8 +566,21 @@ def make_decide_node(deps: GraphDeps) -> Callable[[dict], dict]:
                 "4. 测试通过后交报告。已读过的文件不要重复读取。"
             )
             user_message = Message(role="user", content=prompt)
+        # 内层角色采样温度覆盖（实测 t007/t012 锁死病灶的根治尝试）：
+        # 0 温度下首次输出决定命运——模型第一次发 read_file 后便锁死，
+        # 诊断与答案都正确也不执行；修复是创造性动作，需要探索性。
+        # 单 Agent 模式无 role，保持配置 temperature（默认 0.0）。
+        chat_kwargs: dict[str, Any] = {}
+        if state.get("role"):
+            inner_temp = getattr(
+                deps.settings.llm, "inner_temperature", None
+            )
+            if inner_temp is not None:
+                chat_kwargs["temperature"] = inner_temp
         try:
-            response = deps.llm.chat([user_message], tools=deps.registry.schemas())
+            response = deps.llm.chat(
+                [user_message], tools=deps.registry.schemas(), **chat_kwargs
+            )
         except LLMCallError as exc:
             # 吞掉转错误观察：不中断 Run，反思器决定重试或收尾（规格 §14）
             return {"last_observation": f"[ERROR] LLM 调用失败: {exc}", "current_tool_call": None}

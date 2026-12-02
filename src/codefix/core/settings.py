@@ -63,6 +63,12 @@ class LLMSettings:
     api_key: str = ""
     temperature: float = 0.0
     max_tokens: int = 4096
+    # multiagent 内层角色（locator/repairer/critic）decide 的采样温度覆盖。
+    # 实测教训（t007/t012 四轮钉子户）：temperature=0 下第一次输出决定
+    # 命运——模型第一次发 read_file 后便锁死在「读」通道，所有提示词强化
+    # 与硬闸都无法让它切换到写通道（诊断与答案都完全正确就是不执行）；
+    # 修复是创造性动作，需要一点探索性。None=沿用 temperature（关掉覆盖）。
+    inner_temperature: float = 0.3
     price_input_per_m: float = 2.0
     price_output_per_m: float = 8.0
     currency: str = "CNY"
@@ -324,6 +330,7 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
         "api_key": "",
         "temperature": 0.0,
         "max_tokens": 4096,
+        "inner_temperature": 0.3,
         "price_input_per_m": 2.0,
         "price_output_per_m": 8.0,
         "currency": "CNY",

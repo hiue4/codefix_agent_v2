@@ -265,6 +265,53 @@ def test_multiagent_budget_fairness(multi_settings: Settings, task_of: Task) -> 
     assert deps.guard.settings.agent.max_steps == 40
 
 
+def test_inner_roles_use_exploration_temperature(
+    multi_settings: Settings, task_of: Task
+) -> None:
+    """内层角色 decide 采样温度覆盖（llm.inner_temperature=0.3）。
+
+    实测病灶：0 温度下首次输出决定命运，repairer 第一次发 read_file 后
+    锁死在「读」通道（诊断与答案都正确也不执行）；内层角色加探索性。
+    单 Agent 模式无 role，不受覆盖影响。
+    """
+    from tests.fixtures.llm import FakeLLM
+
+    captured: list[dict] = []
+
+    class _TempCaptureLLM(FakeLLM):
+        """记录每次 decide 调用收到的 temperature 覆盖。"""
+
+        def chat(self, messages, tools=None, **kwargs):  # noqa: ANN001, ANN202
+            if tools is not None:
+                captured.append(dict(kwargs))
+            return FakeLLM.chat(self, messages, tools=tools, **kwargs)
+
+    llm = _TempCaptureLLM(
+        tool_script=[
+            {"name": "read_file", "arguments": {"path": "calc.py"}},
+            None,
+            {"name": "finish", "arguments": {"summary": "结束"}},
+        ],
+        json_script=[
+            _dispatch("locator", "定位"),
+            _LOCATOR_REPORT,
+            _dispatch("repairer", "修复"),
+            '{"agent":"repairer","status":"failed","summary":"未修复",'
+            '"data":{"patched_files":[],"test_passed":false,'
+            '"test_output_tail":""},"evidence":""}',
+            _dispatch("FINISH", "结束"),
+        ],
+    )
+    runner = AgentRunner.create(multi_settings, llm=llm)
+    runner.run(task_of)
+    # 内层（locator/repairer）decide 收到 0.3 的温度覆盖
+    inner_calls = captured
+    assert inner_calls, "应有内层 decide 调用"
+    assert all(c.get("temperature") == 0.3 for c in inner_calls), (
+        "内层角色的 decide 应带 inner_temperature 覆盖"
+    )
+
+
 def test_repairer_structural_gate_forces_verification(
     multi_settings: Settings, toy_repo: Path, task_of: Task
 ) -> None:

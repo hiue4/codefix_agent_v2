@@ -5,6 +5,9 @@ llm:
   api_key: ""                   # 留空 → 读环境变量 DEEPSEEK_API_KEY / OPENAI_API_KEY
   temperature: 0.0
   max_tokens: 4096
+  # multiagent 内层角色 decide 的采样温度覆盖：实测 t007/t012 锁死病灶
+  # 源于 0 温度下首次输出决定命运；修复是创造性动作需要探索性。
+  inner_temperature: 0.3            # 内层 decide 用 0.3；None=沿用 temperature
   # 成本估算单价（每百万 token，人民币）：默认取 DeepSeek 官网 2025-02 定价
   # 口径；官方调价后在此同步修改。成本永远只是估算值（模式间横向比较用），
   # 真实账单以 DeepSeek 平台后台为准。
