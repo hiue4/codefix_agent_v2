@@ -171,6 +171,7 @@ class AgentInnerState(TypedDict, total=False):
     last_test_ok: bool
     usage: Usage
     report: AgentReport | None
+    report_blocked: bool  # 结构闸标记：repairer 有补丁未验证被拒收报告（防虚报）
     steps: Annotated[list[Step], operator.add]
     patches: Annotated[list[dict], operator.add]
     last_thought: str

@@ -137,6 +137,58 @@ def test_reflection_guidance_reaches_decide_prompt(settings: Settings, task_of: 
     assert "[下一步意图]" in llm.decide_prompts[1]
 
 
+def test_guard_repeat_deadlock_denied(settings: Settings, task_of: Task) -> None:
+    """重复锁死硬闸：同一调用连续第 4 次被 DENY 并给破锁指令。
+
+    实测教训（t007 multiagent）：temperature=0 的模型会连读同一文件
+    十几遍烧光预算——五级校验对此无感，硬闸在观察里注入破锁指令。
+    """
+    from codefix.core.types import ChatResponse, ToolCall
+    from tests.fixtures.llm import FakeLLM
+
+    settings.agent.mode = "react"
+
+    class _SpinLLM(FakeLLM):
+        """恒定发同一调用的死循环模型。"""
+
+        def chat(self, messages, tools=None, **kwargs):  # noqa: ANN001, ANN202
+            if tools is not None:
+                call = ToolCall(id="c", name="read_file", arguments={"path": "calc.py"})
+                return ChatResponse(
+                    content="再读一遍", tool_calls=[call], model="spin",
+                    usage={"prompt_tokens": 10, "completion_tokens": 5},
+                )
+            return ChatResponse(
+                content='{"analysis": "a", "next_action": "n", "should_replan": false}',
+                model="spin", usage={"prompt_tokens": 10, "completion_tokens": 5},
+            )
+
+    llm = _SpinLLM()
+    runner = AgentRunner.create(settings, llm=llm)
+    result = runner.run(task_of)
+
+    from codefix.store import RunStore
+
+    store = RunStore(settings.db_path())
+    rows = store.get_steps(result.run_id)
+    store.close()
+    read_calls = [r for r in rows if r["tool"] == "read_file"]
+    denied = [r for r in read_calls if "重复锁死" in (r.get("observation") or "")]
+    # 前 3 次放行、第 4 次起全部拦截，且观察里带破锁指令
+    assert len(read_calls) >= 4
+    assert denied, "第 4 次起的重复调用应被硬闸 DENY"
+    assert len(denied) == len(read_calls) - _ALLOWED_REPEATS
+    # DENY 的观察必须含改变策略的明确指令（破锁关键，单选不给退路）
+    assert "改变策略" in denied[0]["observation"]
+    assert "apply_patch" in denied[0]["observation"]
+    # repairer 的 decide 提示词应含持久职责提醒（内层无 reflect 的补偿）
+    if hasattr(llm, "decide_prompts"):
+        assert any("职责提醒" in p for p in llm.decide_prompts)
+
+
+_ALLOWED_REPEATS = 3  # 硬闸放行的重复次数上限（与 nodes._REPEAT_DENY_THRESHOLD 对齐）
+
+
 def test_runner_multi_tool_calls_queued(settings: Settings, task_of: Task) -> None:
     """多工具调用入队排空：一次 LLM 决策发出的成组调用全部执行（不丢弃）。
 

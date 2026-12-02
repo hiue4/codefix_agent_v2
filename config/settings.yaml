@@ -11,6 +11,8 @@ llm:
   price_input_per_m: 2.0
   price_output_per_m: 8.0
   currency: "CNY"               # 成本显示币种：CNY → ¥；USD → $
+  timeout_seconds: 120          # 单次 LLM 请求超时（秒）：防限流/悬死连接无限等待，
+                               # 超时后由调用层指数退避重试 ≤2 次
 
 agent:
   mode: "plan_execute"          # react | plan_execute | multiagent

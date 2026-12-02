@@ -23,7 +23,7 @@ from codefix.core.settings import ConfigError, Settings
 from codefix.core.types import ChatResponse, Message, ToolCall
 from codefix.llm.base_llm import LLMCallError
 
-_DEFAULT_TIMEOUT_SECONDS = 120  # 单次 HTTP 超时（秒）：LLM 生成一般 < 60s，留余量
+_DEFAULT_TIMEOUT_SECONDS = 120  # 单次 HTTP 超时兜底默认（settings.llm.timeout_seconds 缺省时）
 
 
 class OpenAINativeLLM:
@@ -59,6 +59,8 @@ class OpenAINativeLLM:
             base_url = "https://api.openai.com/v1"
         self._base_url = base_url.rstrip("/")
         self._model = settings.llm.model
+        # 超时跟配置走（防限流/悬死连接无限等待）
+        self._timeout_seconds = settings.llm.timeout_seconds or _DEFAULT_TIMEOUT_SECONDS
 
     def chat(
         self,
@@ -136,7 +138,7 @@ class OpenAINativeLLM:
                 client = openai.OpenAI(
                     api_key=self._api_key,
                     base_url=self._base_url,
-                    timeout=_DEFAULT_TIMEOUT_SECONDS,
+                    timeout=self._timeout_seconds,
                 )
                 resp = client.chat.completions.create(**payload)
                 return resp.model_dump()
@@ -146,7 +148,7 @@ class OpenAINativeLLM:
                 f"{self._base_url}/chat/completions",
                 json=payload,
                 headers={"Authorization": f"Bearer {self._api_key}"},
-                timeout=_DEFAULT_TIMEOUT_SECONDS,
+                timeout=self._timeout_seconds,
             )
             resp.raise_for_status()
             return resp.json()

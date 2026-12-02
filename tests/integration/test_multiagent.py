@@ -247,6 +247,175 @@ def test_multiagent_subgraph_interrupt_resume(
     assert not any(p["run_id"] == result.run_id for p in pending)
 
 
+def test_repairer_structural_gate_forces_verification(
+    multi_settings: Settings, toy_repo: Path, task_of: Task
+) -> None:
+    """结构闸：repairer 打了补丁就想交报告（不跑测试）→ 拒收打回强制验证。
+
+    实测教训（两轮评估 multiagent 失败主因）：repairer 打完补丁直接交
+    报告声称「测试通过」，从未真跑 run_tests。结构闸拦截后模型被迫补跑
+    测试，Run 最终以真实测试通过收尾。
+    """
+    from tests.fixtures.llm import FakeLLM
+
+    repairer_honest_report = (
+        '{"agent":"repairer","status":"ok","summary":"补丁已验证通过",'
+        '"data":{"patched_files":["calc.py"],"test_passed":true,'
+        '"test_output_tail":"1 passed"},"evidence":"run_tests"}'
+    )
+    llm = FakeLLM(
+        tool_script=[
+            # locator：读 + 交报告
+            {"name": "read_file", "arguments": {"path": "calc.py"}},
+            None,
+            # repairer：打补丁 → 试图直接交报告（结构闸应拒收）→ 补跑测试
+            {"name": "apply_patch", "arguments": {"path": "calc.py", "diff": make_fixed_diff()}},
+            None,
+            {"name": "run_tests", "arguments": {}},
+            # critic：直接裁决
+            None,
+        ],
+        json_script=[
+            _dispatch("locator", "定位"),
+            _LOCATOR_REPORT,
+            _dispatch("repairer", "修复并验证"),
+            repairer_honest_report,
+            _dispatch("critic", "审查"),
+            _CRITIC_REPORT,
+            _dispatch("FINISH", "完成"),
+        ],
+    )
+    runner = AgentRunner.create(multi_settings, llm=llm)
+    result = runner.run(task_of)
+
+    # 没有结构闸这条链会在「打完补丁即交报告」处夭折（last_test_ok=False）
+    assert result.success is True, result.final_output
+    assert run_pytest(toy_repo) == 0
+    # 打回后的补跑测试真实发生：run_tests 步在 apply_patch 之后
+    from codefix.store import RunStore
+
+    store = RunStore(multi_settings.db_path())
+    rows = store.get_steps(result.run_id)
+    # 补丁证据双通道：patches 表（Dashboard Diff 页数据源）与 RunResult 一致
+    patch_rows = store.get_patches(result.run_id)
+    store.close()
+    assert any(p["file"] == "calc.py" for p in patch_rows), (
+        "execute 节点应把补丁写入 patches 表（Diff 页数据源）"
+    )
+    tools = [(r["tool"], r["agent"]) for r in rows if r["tool"]]
+    seq = [t for t, a in tools if a == "repairer"]
+    assert seq.index("apply_patch") < seq.index("run_tests")
+
+
+def test_repairer_decide_prompt_has_duty_reminder(
+    multi_settings: Settings, task_of: Task
+) -> None:
+    """内层 repairer 的 decide 提示词含持久职责提醒（无 reflect 的补偿）。
+
+    实测教训：multiagent 内层没有反思节点，模型得不到「动手修改」的
+    引导而无限读文件——职责提醒每轮随 prompt 注入。
+    """
+    from tests.fixtures.llm import FakeLLM
+
+    llm = FakeLLM(
+        tool_script=[
+            {"name": "read_file", "arguments": {"path": "calc.py"}},
+            None,
+            {"name": "finish", "arguments": {"summary": "结束"}},
+        ],
+        json_script=[
+            _dispatch("locator", "定位"),
+            _LOCATOR_REPORT,
+            _dispatch("repairer", "修复"),
+            '{"agent":"repairer","status":"failed","summary":"未修复",'
+            '"data":{"patched_files":[],"test_passed":false,'
+            '"test_output_tail":""},"evidence":""}',
+            _dispatch("FINISH", "结束"),
+        ],
+    )
+    captured: list[str] = []
+
+    class _CaptureLLM(FakeLLM):
+        """截获 repairer 轮 decide 提示词。"""
+
+        def chat(self, messages, tools=None, **kwargs):  # noqa: ANN001, ANN202
+            if tools is not None:
+                captured.append(messages[-1].content)
+            return FakeLLM.chat(self, messages, tools=tools, **kwargs)
+
+    capture_llm = _CaptureLLM(
+        tool_script=llm.tool_script, json_script=llm.json_script
+    )
+    runner = AgentRunner.create(multi_settings, llm=capture_llm)
+    runner.run(task_of)
+    # repairer 的 decide 提示词必须带职责提醒；locator 的不带
+    assert captured, "应有 decide 调用被截获"
+    assert "职责提醒" in captured[-1], "repairer 轮的提示词应含职责提醒"
+
+
+def test_repairer_fabricated_report_demoted(
+    multi_settings: Settings, task_of: Task
+) -> None:
+    """一致性对账：没打补丁却声称已修+测试通过 → 全部降级为虚报。
+
+    实测样本（t007 多轮复现）：报告声称 patched_files=['access.py']，
+    内层轨迹一个写工具步都没有——对账必须清空声明并标 status=failed。
+    """
+    from tests.fixtures.llm import FakeLLM
+
+    fabricated_report = (
+        '{"agent":"repairer","status":"ok","summary":"已修复并验证通过",'
+        '"data":{"patched_files":["calc.py"],"test_passed":true,'
+        '"test_output_tail":"1 passed"},"evidence":"(编造)"}'
+    )
+    llm = FakeLLM(
+        tool_script=[
+            {"name": "read_file", "arguments": {"path": "calc.py"}},
+            None,   # locator 交报告
+            {"name": "read_file", "arguments": {"path": "calc.py"}},
+            None,   # repairer 只读了文件就交报告（虚报开始）
+            None,   # critic
+        ],
+        json_script=[
+            _dispatch("locator", "定位"),
+            _LOCATOR_REPORT,
+            _dispatch("repairer", "修复"),
+            fabricated_report,
+            _dispatch("critic", "审查"),
+            '{"agent":"critic","status":"ok","summary":"(未看穿虚报)",'
+            '"data":{"verdict":"approve","reasons":[],"touched_test_files":false},'
+            '"evidence":""}',
+            _dispatch("FINISH", "结束"),
+        ],
+    )
+    runner = AgentRunner.create(multi_settings, llm=llm)
+    result = runner.run(task_of)
+
+    # 测试即奖励：没真跑测试 → 不许成功（即便 critic 被模型骗过）
+    assert result.success is False
+
+    # 对账降级实证：事件流里的 repairer 报告已清空虚报声明
+    import json
+    from pathlib import Path
+
+    events = [
+        json.loads(line)
+        for line in (
+            Path(multi_settings.store.traces_dir) / f"{result.run_id}.events.jsonl"
+        ).read_text(encoding="utf-8").splitlines()
+    ]
+    repairer_events = [
+        e["data"] for e in events
+        if e["event"] == "agent_report" and e.get("agent") == "repairer"
+    ]
+    assert repairer_events, "repairer 应已交回报告"
+    demoted = repairer_events[-1]
+    assert demoted["status"] == "failed"
+    assert demoted["data"]["patched_files"] == []
+    assert demoted["data"]["test_passed"] is False
+    assert "一致性校验" in demoted["summary"]
+
+
 def FakeLLM_or(*args, **kwargs):  # noqa: N802 - 测试内小工厂
     """延迟导入 FakeLLM 的便捷工厂（减少文件头 import 数量）。"""
     from tests.fixtures.llm import FakeLLM

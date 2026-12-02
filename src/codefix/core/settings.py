@@ -66,6 +66,7 @@ class LLMSettings:
     price_input_per_m: float = 2.0
     price_output_per_m: float = 8.0
     currency: str = "CNY"
+    timeout_seconds: int = 120
 
     @property
     def currency_symbol(self) -> str:
@@ -322,6 +323,7 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
         "price_input_per_m": 2.0,
         "price_output_per_m": 8.0,
         "currency": "CNY",
+        "timeout_seconds": 120,
     },
     "agent": {
         "mode": "plan_execute",

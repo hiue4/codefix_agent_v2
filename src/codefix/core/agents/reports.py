@@ -88,6 +88,53 @@ def fallback_report(agent: str) -> AgentReport:
     )
 
 
+def enforce_report_consistency(
+    agent: str, data: dict[str, Any], steps: list[Any], last_test_ok: bool
+) -> tuple[dict[str, Any], str]:
+    """报告与内层轨迹对账：repairer 的补丁/测试声明必须有真实执行背书。
+
+    实测教训（两轮评估的 multiagent 失败主因）：repairer 常在报告里声称
+    「已修改文件、测试通过」，但内层轨迹里根本没有对应的写工具步或
+    run_tests 步——纯模型编造。规格 §10.6 的「宁可失败也不虚报」在此
+    落为结构化校验：对不上账的声明一律降级并写明原因。
+
+    Args:
+        agent: 角色名（当前仅 repairer 有对账规则——写与测的声明人）。
+        data: validate_report 补全后的报告 data。
+        steps: 内层轨迹步列表（含 tool/ok 字段）。
+        last_test_ok: 内层权威测试信号（run_tests 退出码的唯一记录）。
+
+    Returns:
+        (对账后的 data, 说明文本) 二元组；说明为空串表示账实相符。
+        任何虚报都将对应字段降级（patched_files 清空 / test_passed 置
+        False），说明文本供 summary 引用让 supervisor 与人都看得见。
+    """
+    if agent != "repairer":
+        # locator/critic 的声明没有可对账的执行记录，暂不校验
+        return data, ""
+    notes: list[str] = []
+    corrected = dict(data)
+    # 对账项 1：声称打了补丁 → 轨迹必须有成功的写工具步
+    if corrected.get("patched_files") and not any(
+        getattr(s, "tool", "") in ("apply_patch", "write_file") and getattr(s, "ok", True)
+        for s in steps
+    ):
+        corrected["patched_files"] = []
+        corrected["test_passed"] = False
+        notes.append(
+            "一致性校验：声称修改了文件但内层轨迹无成功的写工具步，"
+            "patched_files 判定为虚报已清空"
+        )
+    # 对账项 2：声称测试通过 → 权威信号 last_test_ok 必须为真
+    if corrected.get("test_passed") and not last_test_ok:
+        corrected["test_passed"] = False
+        notes.append(
+            "一致性校验：声称测试通过但内层 run_tests 未通过（或未执行），"
+            "test_passed 判定为虚报已降为 False"
+        )
+    return corrected, "；".join(notes)
+
+
 def render_reports(reports: list[AgentReport]) -> str:
     """把报告列表渲染为 supervisor 提示词里的文本块（§8.10.1 第 2 步）。
 

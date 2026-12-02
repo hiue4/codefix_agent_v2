@@ -30,7 +30,11 @@ from typing import TYPE_CHECKING, Any
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from codefix.core.agents.reports import fallback_report, validate_report
+from codefix.core.agents.reports import (
+    enforce_report_consistency,
+    fallback_report,
+    validate_report,
+)
 from codefix.core.agents.roles import build_role_registry
 from codefix.core.nodes import (
     NODE_APPROVAL,
@@ -159,12 +163,29 @@ def build_agent_subgraph(
         """
         return NODE_GUARD if state.get("current_tool_call") is not None else NODE_REPORT
 
+    def route_after_report(state: dict) -> str:
+        """report 后路由：报告已产出 → END；被结构闸拦截 → 回 decide 补验证。
+
+        Args:
+            state: 子图内部状态（读 report/report_blocked/inner_steps）。
+
+        Returns:
+            目标节点名：report 非 None → END（正常收尾）；被拦截且预算
+            未耗尽 → NODE_DECIDE（强制补跑测试）；其余（预算耗尽）→ END
+            （报告节点将走一致性对账降级路径产出保守报告）。
+        """
+        if state.get("report") is not None:
+            return END
+        if state.get("report_blocked") and state.get("inner_steps", 0) < inner_budget:
+            return NODE_DECIDE
+        return END
+
     builder.add_node(NODE_DECIDE, shared_decide)
     builder.add_node(NODE_GUARD, make_guard_node(role_deps))
     builder.add_node(NODE_APPROVAL, make_approval_node(role_deps))
     builder.add_node(NODE_EXECUTE, make_execute_node(role_deps))
     builder.add_node(NODE_RECORD, make_record_node(role_deps))
-    builder.add_node(NODE_REPORT, make_report_node(role_deps, role))
+    builder.add_node(NODE_REPORT, make_report_node(role_deps, role, inner_budget))
 
     builder.add_edge(START, NODE_DECIDE)
     builder.add_conditional_edges(
@@ -180,9 +201,16 @@ def build_agent_subgraph(
     )
     builder.add_edge(NODE_EXECUTE, NODE_RECORD)
     builder.add_conditional_edges(
-        NODE_RECORD, route_inner, {NODE_DECIDE: NODE_DECIDE, NODE_REPORT: NODE_REPORT}
+        NODE_RECORD,
+        route_inner,
+        {NODE_DECIDE: NODE_DECIDE, NODE_REPORT: NODE_REPORT},
     )
-    builder.add_edge(NODE_REPORT, END)
+    # report 不再是死终点：结构闸拦截（有补丁未验证）时打回 decide 循环
+    builder.add_conditional_edges(
+        NODE_REPORT,
+        route_after_report,
+        {NODE_DECIDE: NODE_DECIDE, END: END},
+    )
     return builder.compile(checkpointer=checkpointer)
 
 
@@ -219,15 +247,21 @@ def make_decide_with_budget(deps: GraphDeps) -> Callable[[dict], dict]:
     return make_node_wrapper(NODE_DECIDE, deps, decide_inner)
 
 
-def make_report_node(deps: GraphDeps, role: str) -> Callable[[dict], dict]:
+def make_report_node(
+    deps: GraphDeps, role: str, inner_budget: int
+) -> Callable[[dict], dict]:
     """构造 report 节点：把内层轨迹蒸馏为 AgentReport（规格 §5.2 report 行）。
 
     调 LLM 一次按 §10.5 报告契约输出 JSON；解析失败回退 fallback_report
     （status=failed；repairer 的 test_passed 回退 False——宁可失败不虚报）。
+    另含两道防虚报防线：入口结构闸（repairer 有补丁未验证 → 拒收打回）
+    与出口一致性对账（声明与轨迹对不上 → 降级并注明）。
 
     Args:
         deps: 角色化图依赖。
         role: 角色名（决定报告契约与回退默认值）。
+        inner_budget: 该角色内层步数上限（结构闸的「还有没有余量补
+            验证」判据，来自 settings.agents.inner_steps[role]）。
 
     Returns:
         已包事件发射的 report 节点函数。
@@ -251,6 +285,27 @@ def make_report_node(deps: GraphDeps, role: str) -> Callable[[dict], dict]:
             发 agent_report 事件；写 report 里程碑步（steps 表 + 事件流）。
         """
         task: Task = state["task"]
+        # 结构闸（防偷懒收尾，两轮评估的失败主因）：repairer 已有成功的
+        # 写工具步、但测试未通过且内层预算未耗尽 → 拒收报告，打回 decide
+        # 强制先跑 run_tests。放在 LLM 调用之前——拦截不花 token。
+        if role == "repairer":
+            has_write_ok = any(
+                getattr(s, "tool", "") in ("apply_patch", "write_file")
+                and getattr(s, "ok", True)
+                for s in state.get("steps", [])
+            )
+            if (
+                has_write_ok
+                and not state.get("last_test_ok", False)
+                and state.get("inner_steps", 0) < inner_budget
+            ):
+                return {
+                    "last_observation": (
+                        "[ERROR] 你已修改了文件，但 run_tests 尚未通过——"
+                        "必须先调用 run_tests 验证修复效果，验证通过后才能交报告"
+                    ),
+                    "report_blocked": True,
+                }
         template = deps.settings.load_prompt(role, fallback="")
         prompt = (
             template.replace("{task}", task.to_prompt())
@@ -289,6 +344,16 @@ def make_report_node(deps: GraphDeps, role: str) -> Callable[[dict], dict]:
                 data=validate_report(role, parsed.get("data")),
                 evidence=str(parsed.get("evidence", "")),
             )
+        # 一致性对账（虚报治理）：repairer 的补丁/测试声明与内层真实执行
+        # 对账——对不上的一律降级并写明原因（两轮评估 multiagent 失败的
+        # 主因：报告声称已修，轨迹里连一个写工具步都没有）。
+        corrected, note = enforce_report_consistency(
+            role, result.data, state.get("steps", []), bool(state.get("last_test_ok", False))
+        )
+        if note:
+            result.data = corrected
+            result.status = "failed"
+            result.summary = f"{result.summary}｜{note}"
         # agent_report 事件：子图收尾时发出（§13.1 事件表）
         deps.trace.emit(
             state.get("run_id", ""), "agent_report", result.to_dict(), agent=role

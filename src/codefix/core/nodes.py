@@ -79,6 +79,10 @@ NODE_LOCATOR = "locator"
 NODE_REPAIRER = "repairer"
 NODE_CRITIC = "critic"
 
+# 重复锁死硬闸阈值：同一「工具+参数」连续执行到第 4 次即拦截（前 3 次
+# 给模型自我纠正的机会；实测 t007 中模型连读同一文件 16 遍烧光预算）
+_REPEAT_DENY_THRESHOLD = 3
+
 # 估算单价的内置兜底值已并入 estimate_cost 的默认分支（settings 缺省时
 # 与 config/settings.yaml 的默认单价同源；历史美元口径 $0.27/$1.10 已随
 # 「成本改人民币、单价可配置」一并废弃）。
@@ -537,6 +541,18 @@ def make_decide_node(deps: GraphDeps) -> Callable[[dict], dict]:
             .replace("{recent}", recent_text)
         )
         user_message = Message(role="user", content=prompt)
+        # 内层角色职责强化（multiagent 实测病灶）：repairer 没有反思节点
+        # 引导，temperature=0 下会无限读文件/跑测试而不肯动手修改——
+        # 单 Agent 模式能修正是靠 reflect 每轮注入「用 apply_patch 改」
+        # 的引导，这里以持久职责提醒补齐同等信号。
+        if state.get("role") == "repairer":
+            prompt = (
+                prompt
+                + "\n\n# 职责提醒（repairer）\n"
+                "你的任务是修改代码：在用 apply_patch 或 write_file 成功改动文件之前，"
+                "不要调用 run_tests、不要重复读取已读过的文件。"
+            )
+            user_message = Message(role="user", content=prompt)
         try:
             response = deps.llm.chat([user_message], tools=deps.registry.schemas())
         except LLMCallError as exc:
@@ -643,14 +659,20 @@ def make_guard_node(deps: GraphDeps) -> Callable[[dict], dict]:
     """
 
     def guard(state: dict) -> dict:
-        """审查：对待执行调用做五级校验（预算→路径→测试文件→命令→审批）。
+        """审查：对待执行调用做五级校验 + 重复锁死硬闸。
 
         Args:
-            state: 全局状态（读 current_tool_call 与全局 usage）。
+            state: 全局状态（读 current_tool_call/steps 与全局 usage）。
 
         Returns:
             增量 dict：guard_decision；DENY 时附加 last_observation 错误文本
             （record 落库后 Agent 可见拒绝原因并反思）。
+
+        Returns（补充说明）:
+            重复锁死硬闸：与最近 3 个工具步「名字+参数」完全相同的调用
+            直接 DENY——实测（t007 两轮复现）：temperature=0 的模型会
+            连读同一文件十几遍烧光预算，五级校验对此无感，必须在观察
+            里注入明确的破锁指令才能打断输出吸引子。
 
         Side Effects:
             无落库（结论由 record 持久化）。
@@ -660,6 +682,26 @@ def make_guard_node(deps: GraphDeps) -> Callable[[dict], dict]:
             # 理论不可达（decide 无调用走 reflect），防御性放行
             return {"guard_decision": GuardDecision(GuardAction.ALLOW, "")}
         decision = deps.guard.check(call.name, call.arguments, state["usage"])
+        # 重复锁死硬闸：五级校验放行后，再看是否在原地打转
+        if decision.allowed:
+            import json as _json
+
+            call_key = (call.name, _json.dumps(call.arguments, sort_keys=True, ensure_ascii=False))
+            recent = [s for s in state.get("steps", []) if s.tool][-_REPEAT_DENY_THRESHOLD:]
+            if len(recent) >= _REPEAT_DENY_THRESHOLD and all(
+                (s.tool, _json.dumps(s.args, sort_keys=True, ensure_ascii=False)) == call_key
+                for s in recent
+            ):
+                reason = (
+                    f"重复锁死硬闸：{call.name}({call.arguments}) 已连续执行 "
+                    f"{len(recent) + 1} 次完全相同——你在原地打转。改变策略："
+                    "下一步必须调用 apply_patch 或 write_file 修改文件"
+                    "（已读过的文件不要再读，未改代码前不要跑测试）"
+                )
+                return {
+                    "guard_decision": GuardDecision(GuardAction.DENY, reason),
+                    "last_observation": f"[ERROR] Guard 拒绝: {reason}",
+                }
         # DENY 时立即写错误观察：Agent 在 record 之后能看到拒绝原因并反思
         extra: dict[str, Any] = {}
         if decision.denied:
@@ -798,9 +840,20 @@ def make_execute_node(deps: GraphDeps) -> Callable[[dict], dict]:
             update["final_output"] = str(call.arguments.get("summary", ""))
         # 写文件类工具：meta.diff 是补丁证据，累积进 patches
         if call.name in ("write_file", "apply_patch") and result.meta.get("diff"):
-            update["patches"] = [
-                {"file": str(call.arguments.get("path", "")), "diff": result.meta["diff"]}
-            ]
+            patch_entry = {
+                "file": str(call.arguments.get("path", "")),
+                "diff": result.meta["diff"],
+            }
+            update["patches"] = [patch_entry]
+            # 补丁证据落 patches 表（规格 §8.11）：Dashboard 的 Diff 页
+            # 读这张表——历史上 save_patch 只有定义无人调用，Diff 页
+            # 一直空着（RunResult 通道有数据所以 CLI 没暴露此缺口）
+            deps.store.save_patch(
+                state.get("run_id", ""),
+                state.get("step_idx", -1) + 1,
+                str(call.arguments.get("path", "")),
+                str(result.meta["diff"]),
+            )
         update["last_elapsed_ms"] = elapsed
         update["last_tool_ok"] = result.ok
         return update

@@ -132,6 +132,10 @@ class LangChainLLM:
             base_url=base_url,
             temperature=settings.llm.temperature,
             max_tokens=settings.llm.max_tokens,
+            # 显式超时：防限流/悬死连接无限等待（实测隐患）；重试语义由
+            # 调用层 chat_with_retry 统一持有，SDK 自带重试关闭防叠加
+            timeout=settings.llm.timeout_seconds,
+            max_retries=0,
         )
 
     def chat(
