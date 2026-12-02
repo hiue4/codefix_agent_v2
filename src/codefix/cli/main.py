@@ -376,7 +376,10 @@ def eval_cmd(
     bench: Annotated[str, typer.Option("--bench", help="tasks.jsonl 路径")],
     mode: Annotated[str | None, typer.Option("--mode", help="限定单模式")] = None,
     baseline: Annotated[str | None, typer.Option("--baseline", help="single_shot")] = None,
-    report: Annotated[str | None, typer.Option("--report", help="报告输出前缀")] = None,
+    report: Annotated[
+        str | None,
+        typer.Option("--report", help="报告文件名前缀（不传则自动带时间戳，永不覆盖旧报告）"),
+    ] = None,
     keep_workspaces: Annotated[
         str | None,
         typer.Option("--keep-workspaces", help="保留快照副本的目录（默认临时目录自动清理）"),
@@ -410,7 +413,12 @@ def eval_cmd(
     settings = load_settings(None)
     harness = EvalHarness(settings, keep_workspace_dir=keep_workspaces)
     result = harness.run(bench, mode=mode, baseline=baseline)
-    prefix = report or "report"
+    # 前缀策略：用户显式指定 → 按指定名输出（覆盖同名旧报告是明确选择）；
+    # 未指定 → 自动带时间戳前缀，每轮评估天然留存、绝不静默覆盖历史报告
+    # （看板 Evaluation 页按修改时间取最新，历史报告可随时切换查看）。
+    import datetime
+
+    prefix = report or f"report-{datetime.datetime.now():%Y%m%d-%H%M%S}"
     json_path = Path(f"{prefix}.json")
     md_path = Path(f"{prefix}.md")
     json_path.write_text(
