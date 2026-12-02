@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codefix-agent"
+version = "0.1.0"
+description = "编码修复 Agent：测试即奖励，LangGraph 编排，无 RAG，DeepSeek 主用"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=0.2",
+    "langgraph-checkpoint-sqlite>=2.0",
+    "langchain-core>=0.3",
+    "langchain-openai>=0.2",
+    "httpx",
+    "typer",
+    "rich",
+    "pyyaml",
+    "python-dotenv",
+    "streamlit",
+    "plotly",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.0.0,<2.0.0"]
+dev = ["pytest", "pytest-asyncio", "ruff"]
+
+[project.scripts]
+codefix = "codefix.cli.main:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+
+[tool.pytest.ini_options]
+markers = [
+    "llm: 需要真实 LLM API 的测试（默认跳过，用 -m llm 显式启用）",
+]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

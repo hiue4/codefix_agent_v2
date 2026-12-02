@@ -1,0 +1,1 @@
+{"task_id": "t001", "repo": "repos/repo_001_add_off_by_one", "test_command": "python -m pytest -q .", "description": "修复 add() 的运算符错误", "bug_type": "off_by_one", "expected_files": ["calc.py"]}

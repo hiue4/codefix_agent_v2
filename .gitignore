@@ -1,0 +1,13 @@
+# 运行时产物
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+
+# 密钥
+.env

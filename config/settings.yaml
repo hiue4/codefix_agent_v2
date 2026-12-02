@@ -1,0 +1,56 @@
+llm:
+  provider: "deepseek"          # deepseek（默认）| openai | openai_native
+  model: "deepseek-chat"        # 可选 deepseek-reasoner
+  base_url: "https://api.deepseek.com"
+  api_key: ""                   # 留空 → 读环境变量 DEEPSEEK_API_KEY / OPENAI_API_KEY
+  temperature: 0.0
+  max_tokens: 4096
+
+agent:
+  mode: "plan_execute"          # react | plan_execute | multiagent
+  max_steps: 20                 # 全局步数上限（multiagent 模式下为跨子图汇总上限）
+  max_tokens: 200000
+  timeout_seconds: 900
+  approval: "manual"            # auto | manual
+  max_output_chars: 8000
+
+graph:
+  checkpointer: "sqlite"        # sqlite | memory | none
+  recursion_limit: 400           # LangGraph 超步上限（规格默认 50 实测不够真实
+                                 # LLM 的 8 轮以上循环，见 runner 的动态保底）
+  interrupt_on: ["write_file", "apply_patch", "run_command", "git_restore"]
+
+guard:
+  test_file_policy: "protect"   # protect | allow（§8.8 第 3 条）
+
+agents:
+  supervisor_max_hops: 6
+  inner_steps:                  # 每角色单次派活的 decide 次数上限
+    locator: 6
+    repairer: 8
+    critic: 2
+
+context:
+  max_context_tokens: 30000
+  repo_map_max_files: 200
+  working_set_expand_hops: 2
+
+sandbox:
+  type: "subprocess"            # docker | subprocess（Docker 不可用自动回退）
+  image: "python:3.11-slim"     # 仅 docker 模式使用
+  network: false
+  allow_fallback: true          # docker 不可用时是否允许回退 subprocess
+  allowed_commands: ["pytest", "python", "pip", "git", "ls", "cat", "grep", "ruff"]
+  denied_commands: ["rm -rf", "curl", "wget", "ssh", "sudo"]
+  command_timeout_seconds: 120
+
+store:
+  db_path: "./data/runs.db"
+  traces_dir: "./data/traces"
+
+mcp:
+  enabled: false
+  servers: {}
+
+dashboard:
+  port: 8502

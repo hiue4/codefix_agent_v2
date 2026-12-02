@@ -1,0 +1,94 @@
+{
+  "total": 90,
+  "passed": 83,
+  "pass_at_1": 0.9222222222222223,
+  "avg_steps": 7.411111111111111,
+  "avg_tokens": 15439.7,
+  "avg_cost_usd": 0.005202211111111111,
+  "avg_duration_ms": 11542.633333333333,
+  "tool_call_valid_rate": 0.8725637181409296,
+  "approval_rate": 0.9888888888888889,
+  "failures": [
+    {
+      "task_id": "t007",
+      "mode": "multiagent",
+      "run_id": "run-d0b190dacf80",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t008",
+      "mode": "multiagent",
+      "run_id": "run-b295a51bd004",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t012",
+      "mode": "multiagent",
+      "run_id": "run-66d60a5c6f9f",
+      "category": "budget_exceeded"
+    },
+    {
+      "task_id": "t013",
+      "mode": "multiagent",
+      "run_id": "run-6827bd3ddccf",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t019",
+      "mode": "multiagent",
+      "run_id": "run-4a29635e90ae",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t023",
+      "mode": "multiagent",
+      "run_id": "run-e7d0ecbfc890",
+      "category": "budget_exceeded"
+    },
+    {
+      "task_id": "t028",
+      "mode": "multiagent",
+      "run_id": "run-bd173799bd91",
+      "category": "test_still_failing"
+    }
+  ],
+  "mode": "react plan_execute multiagent",
+  "baseline": {
+    "total": 30,
+    "passed": 30,
+    "pass_at_1": 1.0,
+    "avg_steps": 1.0,
+    "avg_tokens": 213.23333333333332,
+    "avg_cost_usd": 0.0,
+    "avg_duration_ms": 1212.8666666666666
+  },
+  "modes": {
+    "react": {
+      "total": 30,
+      "passed": 30,
+      "pass_at_1": 1.0,
+      "avg_steps": 5.966666666666667,
+      "avg_tokens": 13915.733333333334,
+      "avg_cost_usd": 0.004576833333333334,
+      "avg_duration_ms": 10321.033333333333
+    },
+    "plan_execute": {
+      "total": 30,
+      "passed": 30,
+      "pass_at_1": 1.0,
+      "avg_steps": 3.0,
+      "avg_tokens": 8707.366666666667,
+      "avg_cost_usd": 0.0028773,
+      "avg_duration_ms": 6209.066666666667
+    },
+    "multiagent": {
+      "total": 30,
+      "passed": 23,
+      "pass_at_1": 0.7666666666666667,
+      "avg_steps": 13.266666666666667,
+      "avg_tokens": 23696.0,
+      "avg_cost_usd": 0.0081525,
+      "avg_duration_ms": 18097.8
+    }
+  }
+}

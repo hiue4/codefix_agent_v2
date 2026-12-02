@@ -1,0 +1,52 @@
+{
+  "total": 3,
+  "passed": 3,
+  "pass_at_1": 1.0,
+  "avg_steps": 3.6666666666666665,
+  "avg_tokens": 1250.0,
+  "avg_cost_usd": 0.0006833333333333332,
+  "avg_duration_ms": 651.0,
+  "tool_call_valid_rate": 1.0,
+  "approval_rate": 1.0,
+  "failures": [],
+  "mode": "react plan_execute multiagent",
+  "baseline": {
+    "total": 1,
+    "passed": 1,
+    "pass_at_1": 1.0,
+    "avg_steps": 1.0,
+    "avg_tokens": 150.0,
+    "avg_cost_usd": 0.0,
+    "avg_duration_ms": 579.0
+  },
+  "modes": {
+    "react": {
+      "total": 1,
+      "passed": 1,
+      "pass_at_1": 1.0,
+      "avg_steps": 3.0,
+      "avg_tokens": 750.0,
+      "avg_cost_usd": 0.00041,
+      "avg_duration_ms": 611.0
+    },
+    "plan_execute": {
+      "total": 1,
+      "passed": 1,
+      "pass_at_1": 1.0,
+      "avg_steps": 3.0,
+      "avg_tokens": 900.0,
+      "avg_cost_usd": 0.000492,
+      "avg_duration_ms": 660.0
+    },
+    "multiagent": {
+      "total": 1,
+      "passed": 1,
+      "pass_at_1": 1.0,
+      "avg_steps": 5.0,
+      "avg_tokens": 2100.0,
+      "avg_cost_usd": 0.001148,
+      "avg_duration_ms": 682.0
+    }
+  },
+  "sample_note": "OracleLLM 驱动的管道演示样例（任务子集={t001}），非真实 LLM 评估结论；真实评估：codefix eval --bench eval/benchmarks/tasks.jsonl --baseline single_shot"
+}
