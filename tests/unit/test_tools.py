@@ -159,6 +159,28 @@ def test_apply_patch_minimal_change(registry: ToolRegistry, toy_repo: Path) -> N
     assert result.meta.get("diff")
 
 
+def test_apply_patch_declared_counts_wrong_still_applies(
+    registry: ToolRegistry, toy_repo: Path
+) -> None:
+    """行数声明写错（-1,5 +1,5 实际 5旧/6新）→ 以正文为准照样应用。
+
+    实测教训（t012 四轮钉子户）：LLM 常把 @@ 头的行数声明写错一两个，
+    但正文内容是对的；旧实现严格拒绝 + temperature=0 原样重发 = 永久
+    卡死。GNU patch 同样以正文为准。
+    """
+    diff = (
+        "--- a/calc.py\n+++ b/calc.py\n@@ -1,5 +1,5 @@\n"   # 声明 5/5
+        " def add(a, b):\n"
+        "-    return a - b\n"
+        "+    return a + b\n"
+        "+\n"                                                   # 正文实际 2新 → 与声明不符
+    )
+    result = registry.execute("apply_patch", {"path": "calc.py", "diff": diff})
+    assert result.ok, result.error
+    content = (toy_repo / "calc.py").read_text(encoding="utf-8")
+    assert "return a + b" in content
+
+
 def test_apply_patch_codex_shell(registry: ToolRegistry, toy_repo: Path) -> None:
     """Codex 外壳格式：*** Begin/End Patch + *** Update File 剥壳后应用。
 

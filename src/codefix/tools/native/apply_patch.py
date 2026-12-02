@@ -178,39 +178,33 @@ def _parse_hunk_header(raw: str) -> _Hunk:
 
 
 def _validate_counts(hunk: _Hunk) -> None:
-    """校验 hunk 正文行数与 @@ 头声明一致。
+    """校验 hunk 正文行数与 @@ 头声明——**以正文为准，不符时回填修正**。
 
-    一段话总述：每个 hunk 收尾时的一致性闸门——行数对不上的 diff 是残缺品
-    （LLM 常见失误），继续应用只会产生错位文件。紧凑头（无行号声明）跳过
-    数值校验并把实际行数回填进 hunk（供错误消息与报告引用）。
+    一段话总述：每个 hunk 收尾时的一致性闸门。历史实现是「双向严格拒」，
+    实测教训（t012 四轮钉子户）：LLM 生成 diff 时行数声明（-1,5 +1,5）
+    常写错一两个，但正文内容本身是对的——严格拒绝 + temperature=0 的
+    原样重发 = 永久卡死。GNU patch 同样以正文为准。定位安全性由
+    「上下文唯一匹配」闸保证，行数声明不参与定位，无必要苛求。
 
     Args:
         hunk: 已收集完全部正文的 hunk。
 
     Returns:
-        无（校验通过即静默返回）。
+        无（不符时就地回填 old_count/new_count 为正文实际值）。
 
     Raises:
-        ValueError: 标准头的正文行数与声明不符（紧凑头不适用数值校验）。
+        无（正文为准策略下无致命场景；正文残缺由定位环节拒绝）。
 
     Side Effects:
-        紧凑头时就地回填 old_count/new_count。
+        行数不符时就地修正 hunk.old_count / hunk.new_count。
 
     Example:
         无（内部闸门）。
     """
     old = sum(1 for hl in hunk.lines if hl.tag in (" ", "-"))
     new = sum(1 for hl in hunk.lines if hl.tag in (" ", "+"))
-    if hunk.unknown_position:
-        # 紧凑头没有可校验的声明：回填实际值即可
-        hunk.old_count, hunk.new_count = old, new
-        return
-    # 双向校验：多行少行都拒（残缺 diff 不可信）
-    if old != hunk.old_count or new != hunk.new_count:
-        raise ValueError(
-            f"hunk(@@ -{hunk.old_start},{hunk.old_count} +{hunk.new_start},{hunk.new_count} @@) "
-            f"正文行数与头声明不符（实际 {old} 旧行 / {new} 新行）"
-        )
+    # 紧凑头/声明错误一律走同一条路：正文实际值回填（以正文为准）
+    hunk.old_count, hunk.new_count = old, new
 
 
 def _parse_diff(diff_text: str) -> list[_Hunk]:
