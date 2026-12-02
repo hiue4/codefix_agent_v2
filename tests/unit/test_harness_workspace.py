@@ -152,6 +152,33 @@ def test_harness_verbose_progress_output(settings: Settings, tmp_path: Path, cap
     assert out2 == ""
 
 
+def test_snapshot_git_boundary(harness: EvalHarness, toy_repo: Path) -> None:
+    """快照副本自建 git 边界：git_diff 不再读到主项目仓库（实测污染修复）。
+
+    快照搬进项目目录后，副本无 .git 时 git 命令会向上找到主项目仓库，
+    Agent 的 git_diff 输出的是项目源码的无关 diff——自建 init+commit 后
+    边界落在副本自身，critic 的审查工具也从此可用。
+    """
+    import subprocess
+
+    info = _task_info(toy_repo)
+    workspace = harness._snapshot_repo(info, "react")
+    copy = Path(workspace)
+    # 副本内自有 .git 边界，且初始 commit 完成（git diff 输出为空而非主项目 diff）
+    assert (copy / ".git").exists()
+    proc = subprocess.run(
+        ["git", "diff", "HEAD"], cwd=copy, capture_output=True, text=True, timeout=30
+    )
+    assert proc.returncode == 0
+    assert "codefix" not in proc.stdout  # 不得泄漏主项目源码的 diff
+    # 副本内改动可被 git_diff 如实反映（critic 审查链路打通）
+    (copy / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    proc2 = subprocess.run(
+        ["git", "diff"], cwd=copy, capture_output=True, text=True, timeout=30
+    )
+    assert "a + b" in proc2.stdout
+
+
 def test_snapshot_creates_independent_copy(harness: EvalHarness, toy_repo: Path) -> None:
     """快照副本独立存在：写副本不动源仓（隔离机制核心断言）。"""
     info = _task_info(toy_repo)

@@ -44,6 +44,11 @@ _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # 行号缺失时定位退化为「全文唯一匹配」——上下文内容本身就是最好的坐标。
 _COMPACT_HEADER_RE = re.compile(r"^@@\s*$")
 
+# Codex 外壳元行：OpenAI 系模型常把补丁裹在 *** Begin Patch / *** End Patch
+# 里，块前缀 *** Update File: <path>（实测样本 run-b149e483205a：模型连续
+# 4 次发这种格式全部被拒——外壳之内其实已是本应用器支持的紧凑格式）。
+_CODEX_SHELL_RE = re.compile(r"^\*\*\* (?:Begin Patch|End Patch|(?:Update|Add|Delete) File: .+)$")
+
 # 模糊匹配窗口（行数）：规格 §8.3 指定 ±20；LLM 生成 diff 的行号漂移典型在
 # 几行到十几行之间，20 行足以覆盖且小于绝大多数函数体——不会把搜索扩大到
 # 相邻函数造成跨块误配
@@ -237,6 +242,16 @@ def _parse_diff(diff_text: str) -> list[_Hunk]:
     current: _Hunk | None = None
     # 逐行状态机：current 是否为 None 区分「头部区」与「正文区」两种状态
     for raw in diff_text.splitlines():
+        # Codex 外壳元行（*** Begin/End Patch、*** Update/Add/Delete File）：
+        # 剥壳取核——外壳之内通常已是本应用器支持的 @@ 紧凑格式（实测
+        # 样本即如此）。正文区内遇到 Update File（多文件补丁）则收尾当前
+        # hunk 继续解析；单文件工具以参数 path 为准，多文件场景罕见不深究。
+        if _CODEX_SHELL_RE.match(raw):
+            if current is not None:
+                _validate_counts(current)
+                hunks.append(current)
+                current = None
+            continue
         if raw.startswith("@@"):
             # 新 hunk 开始：上一个 hunk 先收尾校验（行数闸门见 _validate_counts）
             if current is not None:

@@ -1,0 +1,38 @@
+{
+  "total": 30,
+  "passed": 28,
+  "pass_at_1": 0.9333333333333333,
+  "avg_steps": 13.133333333333333,
+  "avg_tokens": 24384.966666666667,
+  "avg_cost_usd": 0.06168453333333333,
+  "avg_duration_ms": 17453.9,
+  "tool_call_valid_rate": 0.9441624365482234,
+  "approval_rate": 0.9666666666666667,
+  "failures": [
+    {
+      "task_id": "t007",
+      "mode": "multiagent",
+      "run_id": "run-b149e483205a",
+      "category": "tool_error"
+    },
+    {
+      "task_id": "t012",
+      "mode": "multiagent",
+      "run_id": "run-b4e87eea95cb",
+      "category": "tool_error"
+    }
+  ],
+  "mode": "multiagent",
+  "baseline": null,
+  "modes": {
+    "multiagent": {
+      "total": 30,
+      "passed": 28,
+      "pass_at_1": 0.9333333333333333,
+      "avg_steps": 13.133333333333333,
+      "avg_tokens": 24384.966666666667,
+      "avg_cost_usd": 0.06168453333333333,
+      "avg_duration_ms": 17453.9
+    }
+  }
+}

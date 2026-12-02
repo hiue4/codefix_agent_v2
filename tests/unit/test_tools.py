@@ -159,6 +159,38 @@ def test_apply_patch_minimal_change(registry: ToolRegistry, toy_repo: Path) -> N
     assert result.meta.get("diff")
 
 
+def test_apply_patch_codex_shell(registry: ToolRegistry, toy_repo: Path) -> None:
+    """Codex 外壳格式：*** Begin/End Patch + *** Update File 剥壳后应用。
+
+    实测样本（run-b149e483205a）：模型连续 4 次发这种格式全部被拒，
+    外壳之内其实已是本应用器支持的紧凑 @@ 格式。
+    """
+    diff = (
+        "*** Begin Patch\n"
+        "*** Update File: calc.py\n"
+        "@@\n"
+        " def add(a, b):\n"
+        "-    return a - b\n"
+        "+    return a + b\n"
+        "*** End Patch\n"
+    )
+    result = registry.execute("apply_patch", {"path": "calc.py", "diff": diff})
+    assert result.ok, result.error
+    assert "return a + b" in (toy_repo / "calc.py").read_text(encoding="utf-8")
+
+
+def test_apply_patch_codex_shell_without_hunk_header(registry: ToolRegistry) -> None:
+    """Codex 外壳且无 @@ 头：正文行仍需可解析（上下文/±行）。
+
+    Returns:
+        无（断言工具返回失败——纯外壳无正文是不可应用的空补丁）。
+    """
+    diff = "*** Begin Patch\n*** End Patch\n"
+    result = registry.execute("apply_patch", {"path": "calc.py", "diff": diff})
+    assert result.ok is False
+    assert "未找到" in result.error or "hunk" in result.error
+
+
 def test_apply_patch_compact_header(registry: ToolRegistry, toy_repo: Path) -> None:
     """apply_patch：紧凑 @@ 头（无行号，SWE-bench 风格）全文唯一匹配定位。
 

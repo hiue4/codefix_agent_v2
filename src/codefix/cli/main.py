@@ -145,8 +145,26 @@ def run(
             workspace,
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns(
-                "__pycache__", ".pytest_cache", ".venv", "node_modules", "*.pyc"
+                "__pycache__", ".pytest_cache", ".venv", "node_modules", "*.pyc", ".git"
             ),
+        )
+        # 快照自建 git 边界（init + 初始 commit）：副本无 .git 时
+        # git_diff/git_status 会向上找到主项目仓库输出无关 diff（实测
+        # 污染）；自建后 Agent 的 git 工具如实反映副本内改动。
+        import subprocess
+
+        subprocess.run(
+            ["git", "init", "-q"], cwd=workspace, capture_output=True,
+            timeout=30, check=False,
+        )
+        subprocess.run(
+            ["git", "-c", "user.name=codefix-snapshot", "-c", "user.email=snapshot@local",
+             "add", "-A"], cwd=workspace, capture_output=True, timeout=30, check=False,
+        )
+        subprocess.run(
+            ["git", "-c", "user.name=codefix-snapshot", "-c", "user.email=snapshot@local",
+             "commit", "-q", "-m", "snapshot: 修复前基线", "--allow-empty"],
+            cwd=workspace, capture_output=True, timeout=30, check=False,
         )
         repo_path = str(workspace.resolve())
         workspace_note = f"工作区副本: {repo_path}"

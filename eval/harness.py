@@ -201,6 +201,24 @@ class EvalHarness:
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", ".git", "*.pyc"),
         )
+        # 快照副本自建 git 边界：init + 初始 commit。实测教训（快照搬进
+        # 项目目录后）：副本无 .git 时 git_diff 会向上找到主项目仓库，
+        # Agent 看到的是项目源码的无关 diff（纯噪音）；自建边界后
+        # critic 的 git_diff/git_status 也能如实展示「repairer 改了什么」。
+        import subprocess
+
+        subprocess.run(
+            ["git", "init", "-q"], cwd=dest, capture_output=True, timeout=30, check=False
+        )
+        subprocess.run(
+            ["git", "-c", "user.name=codefix-snapshot", "-c", "user.email=snapshot@local",
+             "add", "-A"], cwd=dest, capture_output=True, timeout=30, check=False,
+        )
+        subprocess.run(
+            ["git", "-c", "user.name=codefix-snapshot", "-c", "user.email=snapshot@local",
+             "commit", "-q", "-m", "snapshot: buggy 基线", "--allow-empty"],
+            cwd=dest, capture_output=True, timeout=30, check=False,
+        )
         return str(dest)
 
     # ── 单任务执行 ───────────────────────────────────────────────────────────
