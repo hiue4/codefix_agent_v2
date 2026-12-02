@@ -312,6 +312,68 @@ def test_inner_roles_use_exploration_temperature(
     )
 
 
+def test_repairer_post_patch_forced_verification_at_budget_end(
+    multi_settings: Settings, toy_repo: Path, task_of: Task
+) -> None:
+    """结构闸 v2（顺序判据）：补丁后未测、预算耗尽也强制补一发验证。
+
+    实测病灶（run-a6565d8af110）：repairer 先跑测试（补丁前，buggy 版
+    失败）→ 打正确补丁 → 剩余预算浪费在重复读 → 预算耗尽交报告 →
+    v1 结构闸的「inner_steps < budget 才拦截」放行 → 正确补丁从未被
+    验证、success=False。v2 用「最新写 > 最新测试」判据堵死该路径。
+    """
+    from tests.fixtures.llm import FakeLLM
+
+    repairer_honest = (
+        '{"agent":"repairer","status":"ok","summary":"已修复并验证通过",'
+        '"data":{"patched_files":["calc.py"],"test_passed":true,'
+        '"test_output_tail":"1 passed"},"evidence":"run_tests"}'
+    )
+    llm = FakeLLM(
+        tool_script=[
+            # repairer 的 8 次 decide（打满内层预算）：读×2 → 补丁前测试
+            # （失败）→ 正确补丁 → 重复读×3 → 无调用（试图交报告）
+            {"name": "read_file", "arguments": {"path": "calc.py"}},
+            {"name": "read_file", "arguments": {"path": "calc.py"}},
+            {"name": "run_tests", "arguments": {}},
+            {"name": "apply_patch",
+             "arguments": {"path": "calc.py", "diff": make_fixed_diff()}},
+            {"name": "read_file", "arguments": {"path": "calc.py"}},
+            {"name": "read_file", "arguments": {"path": "calc.py"}},
+            {"name": "read_file", "arguments": {"path": "calc.py"}},
+            None,
+            # critic：直接裁决
+            None,
+        ],
+        json_script=[
+            _dispatch("repairer", "修复 calc.py"),
+            repairer_honest,
+            _dispatch("critic", "审查"),
+            _CRITIC_REPORT,
+            _dispatch("FINISH", "完成"),
+        ],
+    )
+    runner = AgentRunner.create(multi_settings, llm=llm)
+    result = runner.run(task_of)
+
+    # 正确补丁被强制验证：测试真通过（旧版此处 success=False）
+    assert result.success is True, result.final_output
+    assert run_pytest(toy_repo) == 0
+    # 顺序实证：run_tests 步在 apply_patch 之后存在（强制补测）
+    from codefix.store import RunStore
+
+    store = RunStore(multi_settings.db_path())
+    rows = store.get_steps(result.run_id)
+    store.close()
+    seq = [(r["idx"], r["tool"]) for r in rows
+           if r["tool"] in ("apply_patch", "run_tests")]
+    by_tool = {t: i for i, t in seq}
+    assert "run_tests" in by_tool and "apply_patch" in by_tool
+    assert by_tool["run_tests"] > by_tool["apply_patch"], (
+        "补丁之后必须存在一次 run_tests（强制补测）"
+    )
+
+
 def test_repairer_structural_gate_forces_verification(
     multi_settings: Settings, toy_repo: Path, task_of: Task
 ) -> None:

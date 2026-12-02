@@ -1,0 +1,32 @@
+{
+  "total": 5,
+  "passed": 4,
+  "pass_at_1": 0.8,
+  "avg_steps": 12.6,
+  "avg_tokens": 22583.2,
+  "avg_cost_usd": 0.057589999999999995,
+  "avg_duration_ms": 17878.8,
+  "tool_call_valid_rate": 0.9682539682539683,
+  "approval_rate": 1.0,
+  "failures": [
+    {
+      "task_id": "t012",
+      "mode": "multiagent",
+      "run_id": "run-a6565d8af110",
+      "category": "tool_error"
+    }
+  ],
+  "mode": "multiagent",
+  "baseline": null,
+  "modes": {
+    "multiagent": {
+      "total": 5,
+      "passed": 4,
+      "pass_at_1": 0.8,
+      "avg_steps": 12.6,
+      "avg_tokens": 22583.2,
+      "avg_cost_usd": 0.057589999999999995,
+      "avg_duration_ms": 17878.8
+    }
+  }
+}

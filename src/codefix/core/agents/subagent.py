@@ -168,16 +168,17 @@ def build_agent_subgraph(
         """report 后路由：报告已产出 → END；被结构闸拦截 → 回 decide 补验证。
 
         Args:
-            state: 子图内部状态（读 report/report_blocked/inner_steps）。
+            state: 子图内部状态（读 report/report_blocked）。
 
         Returns:
-            目标节点名：report 非 None → END（正常收尾）；被拦截且预算
-            未耗尽 → NODE_DECIDE（强制补跑测试）；其余（预算耗尽）→ END
-            （报告节点将走一致性对账降级路径产出保守报告）。
+            目标节点名：report 非 None → END（正常收尾）；被拦截 →
+            NODE_DECIDE（强制验证注入；顺序判据自我闭合——验证执行后
+            「最新测试 > 最新写」自然不再拦截，无需预算条件防循环；全局
+            预算耗尽时闸门本就放行，不会到达此分支）。
         """
         if state.get("report") is not None:
             return END
-        if state.get("report_blocked") and state.get("inner_steps", 0) < inner_budget:
+        if state.get("report_blocked"):
             return NODE_DECIDE
         return END
 
@@ -186,7 +187,7 @@ def build_agent_subgraph(
     builder.add_node(NODE_APPROVAL, make_approval_node(role_deps))
     builder.add_node(NODE_EXECUTE, make_execute_node(role_deps))
     builder.add_node(NODE_RECORD, make_record_node(role_deps))
-    builder.add_node(NODE_REPORT, make_report_node(role_deps, role, inner_budget))
+    builder.add_node(NODE_REPORT, make_report_node(role_deps, role))
 
     builder.add_edge(START, NODE_DECIDE)
     builder.add_conditional_edges(
@@ -248,21 +249,18 @@ def make_decide_with_budget(deps: GraphDeps) -> Callable[[dict], dict]:
     return make_node_wrapper(NODE_DECIDE, deps, decide_inner)
 
 
-def make_report_node(
-    deps: GraphDeps, role: str, inner_budget: int
-) -> Callable[[dict], dict]:
+def make_report_node(deps: GraphDeps, role: str) -> Callable[[dict], dict]:
     """构造 report 节点：把内层轨迹蒸馏为 AgentReport（规格 §5.2 report 行）。
 
     调 LLM 一次按 §10.5 报告契约输出 JSON；解析失败回退 fallback_report
     （status=failed；repairer 的 test_passed 回退 False——宁可失败不虚报）。
-    另含两道防虚报防线：入口结构闸（repairer 有补丁未验证 → 拒收打回）
+    另含两道防虚报防线：入口结构闸（repairer 有补丁未验证 → 拒收打回，
+    **按步骤顺序判据**——最新写 > 最新测试即强制补测，预算耗尽也不例外）
     与出口一致性对账（声明与轨迹对不上 → 降级并注明）。
 
     Args:
-        deps: 角色化图依赖。
+        deps: 角色化图依赖（结构闸判全局预算耗尽用 guard）。
         role: 角色名（决定报告契约与回退默认值）。
-        inner_budget: 该角色内层步数上限（结构闸的「还有没有余量补
-            验证」判据，来自 settings.agents.inner_steps[role]）。
 
     Returns:
         已包事件发射的 report 节点函数。
@@ -286,30 +284,38 @@ def make_report_node(
             发 agent_report 事件；写 report 里程碑步（steps 表 + 事件流）。
         """
         task: Task = state["task"]
-        # 结构闸（防偷懒收尾 + 强制验证）：repairer 已有成功的写工具步、
-        # 但测试未通过且内层预算未耗尽 → 拒收报告，并**预填强制 run_tests
-        # 调用**——验证不经过模型意愿（实测：口头打回在 temperature=0
-        # 下无效，模型会反复读文件确认而不肯跑测试，拖到烧光预算）。
+        # 结构闸（防偷懒收尾 + 强制验证，v2 顺序判据）：repairer 已有成功的
+        # 写调用、且**最近一次写之后从未跑过测试** → 拒收报告并强制注入
+        # run_tests。实测教训（run-a6565d8af110）：模型先跑测试（补丁前，
+        # buggy 版失败）→ 打上正确补丁 → 剩余预算全部浪费在重复读 → 预算
+        # 耗尽交报告 → v1 的「inner_steps < inner_budget 才拦截」放行 →
+        # **正确补丁从未被验证**。v2 改用步骤顺序判据：只要「最新写 > 最新
+        # 测试」就强制补测——补丁后没测过，预算耗尽也不例外；测试真正执行
+        # 后顺序自然反转、判据自我闭合，无需预算条件防死循环。唯一放行
+        # 例外：全局预算耗尽（Guard 会拒掉强制注入的 run_tests，拦截无意义）。
         if role == "repairer":
-            has_write_ok = any(
-                getattr(s, "tool", "") in ("apply_patch", "write_file")
+            steps = state.get("steps", [])
+            write_idxs = [
+                s.idx for s in steps
+                if getattr(s, "tool", "") in ("apply_patch", "write_file")
                 and getattr(s, "ok", True)
-                for s in state.get("steps", [])
-            )
-            if (
-                has_write_ok
-                and not state.get("last_test_ok", False)
-                and state.get("inner_steps", 0) < inner_budget
-            ):
-                return {
-                    "last_observation": (
-                        "[结构闸] 你已修改了文件，现在强制执行 run_tests 验证"
-                        "修复效果；通过后才能交报告"
-                    ),
-                    "report_blocked": True,
-                    "force_tool_call": ToolCall(id="forced-verify", name="run_tests",
-                                                arguments={}),
-                }
+            ]
+            test_idxs = [s.idx for s in steps if getattr(s, "tool", "") == "run_tests"]
+            if write_idxs and not state.get("last_test_ok", False):
+                last_write = max(write_idxs)
+                last_test = max(test_idxs) if test_idxs else -1
+                exhausted, _ = deps.guard.is_exhausted(state["usage"])
+                if last_write > last_test and not exhausted:
+                    return {
+                        "last_observation": (
+                            "[结构闸] 你已修改了文件，但补丁之后尚未跑过测试——"
+                            "现在强制执行 run_tests 验证，通过后才能交报告"
+                        ),
+                        "report_blocked": True,
+                        "force_tool_call": ToolCall(
+                            id="forced-verify", name="run_tests", arguments={}
+                        ),
+                    }
         template = deps.settings.load_prompt(role, fallback="")
         prompt = (
             template.replace("{task}", task.to_prompt())
